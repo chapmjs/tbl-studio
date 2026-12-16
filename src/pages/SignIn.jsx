@@ -57,6 +57,7 @@ export default function SignIn() {
           </form>
         )}
         {err && <p className="error">{err}</p>}
+        <p className="muted small center-text" style={{ marginTop: '1.2rem' }}><a href="./privacy.html">Privacy policy</a></p>
       </div>
     </div>
   )
