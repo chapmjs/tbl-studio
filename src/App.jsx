@@ -53,7 +53,7 @@ function NotConfigured() {
     <div className="center card narrow">
       <h1>TBL Studio</h1>
       <p>This copy isn't connected to a database yet. Create <code>.env.local</code> from <code>.env.example</code> with your
-        Supabase URL and anon key, then restart <code>npm run dev</code>. See the README for the full setup.</p>
+        Supabase URL and publishable key, then restart <code>npm run dev</code>. See the README for the full setup.</p>
     </div>
   )
 }

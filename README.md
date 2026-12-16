@@ -56,7 +56,8 @@ lists anyone who signed in but isn't on the roster, so you can spot mismatches s
    ```sql
    insert into app_instructors(email) values ('chapmanj@byui.edu');  -- your sign-in email
    ```
-4. In **Project Settings → API**, copy the Project URL and the `anon` public key.
+4. Click **Connect** at the top of the project (or **Settings → API Keys**) and copy the Project URL and the
+   **publishable** key (`sb_publishable_…`). Never use the secret key in the app.
 
 ### 2. Email sign-in (code + link)
 Students type their email, receive a one-time code, and type it in. The email also has a link, which works if they
@@ -66,11 +67,12 @@ open it in the same browser. The code is the reliable option on lab computers or
    students signing in at 9:00 would hit the limit. Create a free account with an SMTP service (Resend, Brevo or
    Postmark), verify a sending domain such as `bbfarm.org`, and enter its SMTP details under
    **Authentication → Emails → SMTP Settings**. Then raise the email rate limit under **Authentication → Rate Limits**.
-2. **Put the code in the email.** Under **Authentication → Emails → Templates → Magic Link**, replace the body with:
+2. **Put the code (and no link) in the email.** School email systems such as Microsoft Defender
+   open links to scan them, which uses up the one-time code before the student sees it. Under **Authentication → Emails → Templates → Magic Link**, replace the body with:
    ```html
    <h2>Your TBL Studio sign-in code</h2>
    <p style="font-size:28px;letter-spacing:6px"><b>{{ .Token }}</b></p>
-   <p>Or <a href="{{ .ConfirmationURL }}">click here to sign in</a> on the device where you requested it.</p>
+   <p>Type this code on the sign-in page. It expires in one hour.</p>
    ```
 3. Under **Authentication → URL Configuration**, set the Site URL to your published site, and add it plus
    `http://localhost:5173` to the Redirect URLs.
@@ -78,17 +80,36 @@ open it in the same browser. The code is the reliable option on lab computers or
 Tell students to use the email that's on your roster (their school email). If someone signs in with a different
 address, the Roster tab shows them under "Signed in but not on this roster".
 
+### 2b. Google sign-in (main sign-in button)
+Free. It requests only name and email, so Google doesn't review the app.
+1. Go to console.cloud.google.com and create a project (for example "TBL Studio").
+2. Open **Google Auth Platform → Get started**. Enter the app name and your support email, choose Audience
+   **External**, and finish.
+3. Open **Clients → Create client → Web application**.
+   - Authorized JavaScript origins: `https://chapmjs.github.io`
+   - Authorized redirect URIs: `https://<your-project-ref>.supabase.co/auth/v1/callback`
+4. Copy the Client ID and Client secret into Supabase under **Authentication → Sign In / Providers → Google**, and turn
+   it on.
+5. Back in Google, open **Audience** and click **Publish app** so the status reads **In production**. While it says
+   "Testing", only accounts you list as test users can sign in.
+
+Students see a Google screen saying they're signing in to `<ref>.supabase.co`. That's expected. Google's optional
+brand verification can show "TBL Studio" instead.
+
+If a student signs in with a different Google account than the one on your roster (for example a personal Gmail), the
+Roster tab lists them under **Signed in but not on this roster**. Match them to their roster entry in one click.
+
 ### 3. Run locally
 ```bash
 npm install
-cp .env.example .env.local      # paste your URL + anon key
+cp .env.example .env.local      # paste your URL + publishable key
 npm run dev                     # http://localhost:5173
 ```
 
 ### 4. Publish (GitHub Pages)
 1. Push this folder to a new GitHub repo.
 2. In the repo, go to **Settings → Pages → Source: GitHub Actions**.
-3. Under **Settings → Secrets → Actions**, add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
+3. Under **Settings → Secrets → Actions**, add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (paste the `sb_publishable_…` key as its value).
 4. Every push to `main` runs the database tests, builds the site and publishes it.
 
 Netlify and Cloudflare Pages also work: the build command is `npm run build` and the output folder is `dist`.

@@ -1,4 +1,7 @@
 # Builds the site and publishes it to GitHub Pages on every push to main.
+# Repo → Settings → Pages → Source: "GitHub Actions".
+# Repo → Settings → Secrets and variables → Actions → add
+#   VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY (paste the sb_publishable_... key)
 name: Deploy
 
 on:

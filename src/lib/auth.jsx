@@ -23,13 +23,18 @@ export function AuthProvider({ children }) {
       .catch((e) => setProfile({ email: session.user.email, name, error: e.message }))
   }, [session])
 
+  const signInGoogle = () =>
+    supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: window.location.origin + window.location.pathname, queryParams: { prompt: 'select_account' } },
+    })
   const sendCode = (email) =>
     supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: window.location.origin + window.location.pathname } })
   const verifyCode = (email, token) => supabase.auth.verifyOtp({ email, token, type: 'email' })
   const signOut = () => supabase.auth.signOut()
 
   return (
-    <AuthCtx.Provider value={{ session, profile, email: profile?.email, sendCode, verifyCode, signOut }}>
+    <AuthCtx.Provider value={{ session, profile, email: profile?.email, signInGoogle, sendCode, verifyCode, signOut }}>
       {children}
     </AuthCtx.Provider>
   )

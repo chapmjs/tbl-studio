@@ -6,12 +6,13 @@ import { mapRosterRows, downloadCsv } from '../lib/format'
 
 export default function Roster({ course }) {
   const [data, err, reload] = useLoad(async () => {
-    const [people, teams, logins] = await Promise.all([
+    const [people, teams, logins, instr] = await Promise.all([
       q(supabase.from('enrollments').select('*').eq('course_id', course.id).order('name')),
       q(supabase.from('teams').select('*').eq('course_id', course.id).order('name')),
       q(supabase.from('logins').select('*').order('last_seen', { ascending: false }).limit(500)),
+      q(supabase.from('course_instructors').select('email').eq('course_id', course.id)),
     ])
-    return { people, teams, logins }
+    return { people, teams, logins, instructors: new Set(instr.map((i) => i.email)) }
   }, [course.id])
   const [preview, setPreview] = useState(null)
   const [msg, setMsg] = useState(null)
@@ -21,7 +22,7 @@ export default function Roster({ course }) {
   const seen = new Set(data.logins.map((l) => l.email))
   const enrolled = new Set(data.people.map((p) => p.email))
   const teamName = Object.fromEntries(data.teams.map((t) => [t.id, t.name]))
-  const recentStrangers = data.logins.filter((l) => !enrolled.has(l.email) && Date.now() - new Date(l.last_seen) < 14 * 864e5)
+  const recentStrangers = data.logins.filter((l) => !enrolled.has(l.email) && !data.instructors.has(l.email) && Date.now() - new Date(l.last_seen) < 14 * 864e5)
 
   const onFile = (file) => {
     Papa.parse(file, {
@@ -121,9 +122,17 @@ export default function Roster({ course }) {
 
       {recentStrangers.length > 0 && (
         <div className="card warn">
-          <h3>Signed in recently but not on this roster</h3>
-          <p className="muted small">If one of these is your student, their sign-in email differs from the roster. Update the roster email to match.</p>
-          <ul>{recentStrangers.slice(0, 30).map((l) => <li key={l.email}>{l.name} — {l.email}</li>)}</ul>
+          <h3>Signed in but not on this roster</h3>
+          <p className="muted small">
+            Usually a student who signed in with a different email than the roster has (e.g. a personal Gmail).
+            Match them to their roster entry, or add them as a new student.
+          </p>
+          <table className="tbl small"><tbody>
+            {recentStrangers.slice(0, 40).map((l) => (
+              <Stranger key={l.email} login={l} course={course} teams={data.teams}
+                unclaimed={data.people.filter((p) => !seen.has(p.email))} reload={reload} />
+            ))}
+          </tbody></table>
         </div>
       )}
     </>
@@ -178,5 +187,42 @@ function AddStudent({ course, teams, reload }) {
       <button>Add student</button>
       {err && <span className="error small">{err}</span>}
     </form>
+  )
+}
+
+function Stranger({ login, course, teams, unclaimed, reload }) {
+  const [target, setTarget] = useState('')
+  const [team, setTeam] = useState('')
+  const [err, setErr] = useState(null)
+  const run = async () => {
+    setErr(null)
+    try {
+      if (target === 'new') {
+        await q(supabase.from('enrollments').insert({ course_id: course.id, email: login.email, name: login.name || login.email, team_id: team || null }))
+      } else {
+        // Replace the roster email with the one they actually sign in with.
+        await q(supabase.from('enrollments').update({ email: login.email }).eq('course_id', course.id).eq('email', target))
+      }
+      reload()
+    } catch (x) { setErr(x.message) }
+  }
+  return (
+    <tr>
+      <td>{login.name || '—'}</td><td>{login.email}</td>
+      <td>
+        <select value={target} onChange={(e) => setTarget(e.target.value)}>
+          <option value="">Match to…</option>
+          {unclaimed.map((p) => <option key={p.email} value={p.email}>{p.name} ({p.email})</option>)}
+          <option value="new">➕ Add as a new student</option>
+        </select>
+        {target === 'new' && (
+          <select value={team} onChange={(e) => setTeam(e.target.value)}>
+            <option value="">No team</option>
+            {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        )}
+      </td>
+      <td><button disabled={!target} onClick={run}>Save</button>{err && <span className="error small"> {err}</span>}</td>
+    </tr>
   )
 }
