@@ -8,11 +8,13 @@ import IratForm from '../components/IratForm'
 import TeamQuestion from '../components/TeamQuestion'
 import Appeals from '../components/Appeals'
 import Notepad from '../components/Notepad'
+import PeerEval, { MyPeerFeedback } from '../components/PeerEval'
 
 export default function StudentAssessment() {
   const { id } = useParams()
   const { email } = useAuth()
   const [base, err, reload] = useLoad(async () => {
+    if (!email) return undefined
     const a = await q(supabase.from('assessments').select('*, courses(name)').eq('id', id).single())
     const questions = await q(supabase.from('questions').select('*').eq('assessment_id', id).order('position'))
     const me = (await q(supabase.from('enrollments').select('team_id, teams(id, name)').eq('course_id', a.course_id).eq('email', email)))[0]
@@ -127,24 +129,27 @@ function TeamRunner({ a, questions, team, email }) {
         ? <Appeals questions={questions} data={data} />
         : data.burns.length > 0 && <p className="muted small">Appeal write-ups open when your team finishes every question.</p>)}
       {allDone && a.kind === 'rat' && !data.burns.length && <div className="card center-text"><h2>Done ✓</h2><p className="muted">Your team finished the tRAT.</p></div>}
+      {allDone && <PeerEval assessment={a} members={data.members} email={email} />}
     </div>
   )
 }
 
 function Results({ a, questions, team, email }) {
   const [data, err] = useLoad(async () => {
-    const [mine, grid, irat, keys] = await Promise.all([
+    const [mine, grid, irat, keys, members] = await Promise.all([
       rpc('assessment_scores', { p_assessment: a.id }),
       team ? rpc('team_question_scores', { p_assessment: a.id }) : [],
       a.kind === 'rat' ? q(supabase.from('irat_responses').select('*').eq('assessment_id', a.id).eq('email', email)) : [],
       q(supabase.from('answer_keys').select('*').in('question_id', questions.map((x) => x.id))),
+      team ? q(supabase.from('enrollments').select('email, name').eq('team_id', team.id).order('name')) : null,
     ])
     return {
+      members,
       me: mine[0], grid: Object.fromEntries(grid.map((g) => [g.question_id, g])),
       irat: Object.fromEntries(irat.map((r) => [r.question_id, r.allocation])),
       keys: Object.fromEntries(keys.map((k) => [k.question_id, k.correct])),
     }
-  }, [a.id, a.status, a.scores_released])
+  }, [a.id, a.status, a.scores_released, a.peer_released, team?.id])
   const [openNote, setOpenNote] = useState(null)
   if (err) return <p className="card muted">{err}</p>
   if (!data) return <p className="muted">Loading results…</p>
@@ -174,6 +179,8 @@ function Results({ a, questions, team, email }) {
         </tbody>
       </table>
       {openNote && team && <Notepad teamId={team.id} questionId={openNote} readOnly />}
+      {team && data.members && <PeerEval assessment={a} members={data.members} email={email} />}
+      <MyPeerFeedback assessment={a} />
     </div>
   )
 }

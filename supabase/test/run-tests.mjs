@@ -2,7 +2,7 @@
 // Supabase's auth schema, then plays through an iRAT → tRAT → appeal flow.
 // Usage: node supabase/test/run-tests.mjs
 import { PGlite } from '@electric-sql/pglite';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 
 const db = new PGlite();
 const schema = readFileSync(new URL('../schema.sql', import.meta.url), 'utf8');
@@ -19,6 +19,8 @@ await db.exec(`
   alter default privileges in schema public grant all on sequences to authenticated;
 `);
 await db.exec(schema);
+const migDir = new URL('../migrations/', import.meta.url);
+for (const f of readdirSync(migDir).filter((x) => x.endsWith('.sql')).sort()) await db.exec(readFileSync(new URL(f, migDir), 'utf8'));
 
 let fails = 0;
 const ok = (cond, msg) => { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if (!cond) fails++; };
@@ -133,6 +135,25 @@ console.log('Notes');
 await as(S[0], `insert into notes(question_id,team_id,doc,plain) values ($1,$2,'','hi')`, [aq, t1]);
 await expectError(S[2], `insert into notes(question_id,team_id,doc,plain) values ($1,$2,'','x')`, [aq, t1], /policy|permission/i, 'other team cannot write our notepad');
 ok((await as(S[2], `select * from notes`)).rows.length === 0, 'other team cannot read our notepad');
+
+console.log('Peer evaluation');
+// RAT: both teams finished every question, so peer eval is open during the tRAT.
+await as(I, `update assessments set status='trat', scores_released=false where id=$1`, [rat]);
+await expectError(S[0], `select submit_peer_eval($1,$2)`, [rat, [{ reviewee: S[2], prepared: 5, contributed: 5 }]], /Unknown teammate/, 'cannot rate someone on another team');
+await expectError(S[0], `select submit_peer_eval($1,$2)`, [rat, [{ reviewee: S[1], prepared: 6, contributed: 5 }]], /1.5|check/, 'ratings limited to 1-5');
+await as(S[0], `select submit_peer_eval($1,$2)`, [rat, [{ reviewee: S[1], prepared: 4, contributed: 2, comment_peer: 'Talk more!', comment_instructor: 'Was on phone' }]]);
+await expectError(S[0], `select submit_peer_eval($1,$2)`, [rat, [{ reviewee: S[1], prepared: 4, contributed: 2 }]], /already submitted/, 'cannot resubmit');
+ok((await as(S[1], `select * from peer_reviews`)).rows.length === 0, 'reviewee cannot read raw reviews');
+await expectError(S[1], `select * from my_peer_feedback($1)`, [rat], /Not released/, 'feedback hidden until released');
+await as(I, `update assessments set peer_released=true where id=$1`, [rat]);
+const fb = (await as(S[1], `select * from my_peer_feedback($1)`, [rat])).rows[0];
+ok(fb.n === 1 && Number(fb.contributed) === 2 && fb.comments[0] === 'Talk more!', 'released feedback shows averages + anonymous comment');
+ok(!JSON.stringify(fb).includes('phone'), 'private instructor comment not shown to student');
+const ps = (await as(I, `select * from peer_summary($1,$2)`, [course, rat])).rows.find((r) => r.email === S[1]);
+ok(ps.received === 1 && Number(ps.prepared) === 4, 'instructor summary');
+const aeOpen = (await as(I, `insert into assessments(course_id,title,kind,status) values ($1,'AE 2','ae','open') returning id`, [course])).rows[0].id;
+await as(I, `insert into questions(assessment_id,position,stem,options) values ($1,1,'Q',array['x','y'])`, [aeOpen]);
+ok((await as(S[0], `select peer_eval_open($1) o`, [aeOpen])).rows[0].o === false, 'peer eval closed until team finishes');
 
 console.log(fails ? `\n${fails} FAILED` : '\nAll tests passed');
 process.exit(fails ? 1 : 0);

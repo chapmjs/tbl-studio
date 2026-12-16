@@ -165,3 +165,14 @@ details.card summary { cursor: pointer; font-weight: 600; }
 }
 .code-input { font-size: 1.6rem; letter-spacing: .4em; text-align: center; font-family: ui-monospace, Consolas, monospace; }
 .signin form { margin-top: .5rem; }
+.peer-person { border-top: 1px solid var(--line); padding: .8rem 0; }
+.peer-person h3 { margin-bottom: .4rem; }
+.peer-person textarea { margin-top: .4rem; }
+.peer-item { display: flex; align-items: center; gap: 1rem; margin: .3rem 0; flex-wrap: wrap; }
+.peer-label { min-width: 230px; }
+.scale { display: inline-flex; gap: .3rem; }
+.scale button { width: 2.6rem; padding: .4rem 0; }
+.scale-legend { display: flex; justify-content: space-between; max-width: 230px; margin-left: calc(230px + 1rem); }
+.tbl tr.flag td { background: var(--warn-soft); }
+.peer-comment { padding: .2rem 0; }
+@media (max-width: 600px) { .peer-label { min-width: 0; width: 100%; } .scale-legend { margin-left: 0; } }

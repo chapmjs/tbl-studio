@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { supabase, q, rpc } from '../lib/supabase'
 import { useLive, useLoad } from '../lib/hooks'
@@ -43,6 +43,7 @@ export default function InstructorAssessment() {
         <ReviewGrid d={d} reload={reload} />
         {a.kind === 'rat' && <AppealQueue d={d} reload={reload} />}
         <Scores d={d} />
+        {a.peer_eval && <PeerPanel d={d} />}
         <details className="card"><summary>Questions &amp; answer key</summary><QuestionEditor d={d} reload={reload} /></details>
       </>}
     </div>
@@ -79,6 +80,8 @@ function Controls({ d, reload }) {
           </button>
         ))}
         <label className="check"><input type="checkbox" checked={a.scores_released} onChange={(e) => set({ scores_released: e.target.checked })} /> Show students their scores</label>
+        <label className="check"><input type="checkbox" checked={a.peer_eval} onChange={(e) => set({ peer_eval: e.target.checked })} /> Peer evaluation when teams finish</label>
+        {a.peer_eval && <label className="check"><input type="checkbox" checked={a.peer_released} onChange={(e) => set({ peer_released: e.target.checked })} /> Release peer feedback to students</label>}
       </div>
       {missingKeys > 0 && <p className="warn-text small">{missingKeys} question(s) have no answer key.</p>}
       {err && <p className="error">{err}</p>}
@@ -331,6 +334,64 @@ function Scores({ d }) {
             <td>{r.team_score ?? 0}/{r.team_max}</td></tr>
         ))}</tbody>
       </table>
+    </details>
+  )
+}
+
+/** Peer ratings for this activity: completion, averages per student, and every comment (instructor view). */
+function PeerPanel({ d }) {
+  const { a } = d
+  const [data, err] = useLoad(async () => {
+    const [summary, reviews] = await Promise.all([
+      rpc('peer_summary', { p_course: a.course_id, p_assessment: a.id }),
+      q(supabase.from('peer_reviews').select('*').eq('assessment_id', a.id)),
+    ])
+    return { summary, reviews }
+  }, [a.id, d.grid])
+  const [open, setOpen] = useState(null)
+  if (err) return <p className="error">{err}</p>
+  if (!data) return null
+  const name = Object.fromEntries(d.roster.map((r) => [r.email, r.name]))
+  const submitted = new Set(data.reviews.map((r) => r.reviewer))
+  const low = (v) => v != null && Number(v) < 3
+  const exportCsv = () => downloadCsv(`${a.title} peer evaluation.csv`, [
+    ['Reviewer', 'Reviewer email', 'Reviewee', 'Reviewee email', 'Prepared', 'Contributed', 'Comment to teammate', 'Private comment'],
+    ...data.reviews.map((r) => [name[r.reviewer], r.reviewer, name[r.reviewee], r.reviewee, r.prepared, r.contributed, r.comment_peer, r.comment_instructor]),
+  ])
+  return (
+    <details className="card" open>
+      <summary>Peer evaluation — {submitted.size} of {d.roster.length} submitted{' '}
+        <button className="link" onClick={(e) => { e.preventDefault(); exportCsv() }}>Download CSV</button></summary>
+      <table className="tbl small">
+        <thead><tr><th>Student</th><th>Team</th><th>Prepared</th><th>Contributed</th><th>Ratings</th><th>Submitted own?</th><th /></tr></thead>
+        <tbody>{data.summary.map((s) => {
+          const mine = data.reviews.filter((r) => r.reviewee === s.email)
+          return (
+            <Fragment key={s.email}>
+              <tr className={low(s.prepared) || low(s.contributed) ? 'flag' : ''}>
+                <td>{s.name}</td><td>{s.team_name}</td>
+                <td>{s.prepared ?? '—'}</td><td>{s.contributed ?? '—'}</td><td>{s.received}</td>
+                <td>{submitted.has(s.email) ? '✓' : <span className="muted">no</span>}</td>
+                <td>{mine.some((r) => r.comment_peer || r.comment_instructor) &&
+                  <button className="link small" onClick={() => setOpen(open === s.email ? null : s.email)}>comments</button>}</td>
+              </tr>
+              {open === s.email && (
+                <tr><td colSpan={7}>
+                  {mine.filter((r) => r.comment_peer || r.comment_instructor).map((r) => (
+                    <div key={r.reviewer} className="small peer-comment">
+                      <b>{name[r.reviewer]}</b> ({r.prepared}/{r.contributed})
+                      {r.comment_peer && <> · to teammate: “{r.comment_peer}”</>}
+                      {r.comment_instructor && <> · <i>private:</i> “{r.comment_instructor}”</>}
+                    </div>
+                  ))}
+                </td></tr>
+              )}
+            </Fragment>
+          )
+        })}</tbody>
+      </table>
+      <p className="muted small">Rows highlighted where a student averages under 3. Students only see their own averages and
+        anonymous "to teammate" comments, and only after you tick "Release peer feedback".</p>
     </details>
   )
 }

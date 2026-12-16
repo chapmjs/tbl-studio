@@ -14,7 +14,7 @@ const db = {
   ],
   logins: [{ email: 'a@byui.edu', name: 'Ann Lee', last_seen: new Date().toISOString() }, { email: 'zz@byui.edu', name: 'Zed Unknown', last_seen: new Date().toISOString() }],
   assessments: [
-    { id: 'a1', course_id: 'c1', title: 'Chapter 3 RAT', kind: 'rat', status: localStorage.getItem('mockStatus') || 'trat', feedback: 'immediate', scores_released: false, courses: { name: 'SCM 461' }, questions: [{ count: 3 }] },
+    { id: 'a1', course_id: 'c1', title: 'Chapter 3 RAT', kind: 'rat', status: localStorage.getItem('mockStatus') || 'trat', feedback: 'immediate', scores_released: false, peer_eval: true, peer_released: false, courses: { name: 'SCM 461' }, questions: [{ count: 3 }] },
     { id: 'a2', course_id: 'c1', title: 'Process flow AE', kind: 'ae', status: 'open', feedback: 'simultaneous', scores_released: false, courses: { name: 'SCM 461' }, questions: [{ count: 1 }] },
   ],
   questions: [
@@ -46,6 +46,7 @@ const db = {
   burns: [{ question_id: 'q1', team_id: 't1', email: 'b@byui.edu' }],
   appeals: [{ question_id: 'q1', team_id: 't1', body: 'Option B also describes the constraint because the chapter defines capacity relative to demand.', status: 'submitted', updated_by: 'b@byui.edu' }],
   notes: [],
+  peer_reviews: [{ assessment_id: 'a1', reviewer: 'b@byui.edu', reviewee: 'a@byui.edu', prepared: 2, contributed: 3, comment_peer: 'Read the chapter please', comment_instructor: 'Came late' }],
 }
 const grid = [
   ['q1', 1, 't1', 'Team 1', 2, 1, true, 2, 4, 5, 1, 'submitted'], ['q1', 1, 't2', 'Team 2', 3, 0, true, 2, 3, 5, 0, null], ['q1', 1, 't3', 'Team 3', 1, 2, true, 2, 5, 5, 0, null],
@@ -92,6 +93,8 @@ export async function rpc(name, args) {
   if (name === 'hello') return { email, can_create_courses: email === 'prof@byui.edu' }
   if (name === 'team_question_scores') return email === 'prof@byui.edu' ? grid : grid.filter((g) => g.team_id === 't1')
   if (name === 'assessment_scores') return db.enrollments.map((e) => ({ email: e.email, name: e.name, team_name: e.teams.name, irat: 7, irat_max: 14, irat_submitted: e.email < 'c', team_score: 9, team_max: 14 }))
+  if (name === 'peer_eval_open') return true
+  if (name === 'peer_summary') return db.enrollments.map((e, i) => ({ email: e.email, name: e.name, team_name: e.teams.name, received: 2, prepared: [2.5, 4, 4.5, 5, 3.5][i], contributed: [3, 4, 5, 4.5, 4][i], given: i % 2, expected: 2 }))
   console.log('rpc', name, args); return null
 }
 export async function q(b) { const { data } = await b; return data }

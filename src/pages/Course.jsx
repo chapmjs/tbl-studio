@@ -4,6 +4,8 @@ import { supabase, q } from '../lib/supabase'
 import { useLive, useLoad } from '../lib/hooks'
 import { useAuth } from '../lib/auth'
 import Roster from './Roster'
+import { rpc } from '../lib/supabase'
+import { downloadCsv } from '../lib/format'
 
 export const STATUS_LABEL = {
   draft: 'Draft', irat: 'iRAT open', trat: 'tRAT open', open: 'Open', closed: 'Closed',
@@ -13,6 +15,7 @@ export default function Course() {
   const { courseId } = useParams()
   const { email } = useAuth()
   const [data, err] = useLoad(async () => {
+    if (!email) return undefined
     const course = (await q(supabase.from('courses').select('*').eq('id', courseId)))[0]
     const teach = (await q(supabase.from('course_instructors').select('email').eq('course_id', courseId).eq('email', email))).length > 0
     return { course, teach }
@@ -60,12 +63,13 @@ function InstructorCourse({ course }) {
   return (
     <>
       <nav className="tabs">
-        {[['activities', 'Activities'], ['roster', 'Roster & teams'], ['instructors', 'Instructors']].map(([k, l]) => (
+        {[['activities', 'Activities'], ['roster', 'Roster & teams'], ['peer', 'Peer evaluations'], ['instructors', 'Instructors']].map(([k, l]) => (
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>
         ))}
       </nav>
       {tab === 'activities' && <Activities course={course} />}
       {tab === 'roster' && <Roster course={course} />}
+      {tab === 'peer' && <PeerOverview course={course} />}
       {tab === 'instructors' && <Instructors course={course} />}
     </>
   )
@@ -144,6 +148,34 @@ function Instructors({ course }) {
         <button>Add</button>
       </form>
       {msg && <p className="error">{msg}</p>}
+    </div>
+  )
+}
+
+/** Course-wide peer ratings across every activity. */
+function PeerOverview({ course }) {
+  const [rows, err] = useLoad(() => rpc('peer_summary', { p_course: course.id, p_assessment: null }), [course.id])
+  if (err) return <p className="error">{err}</p>
+  if (!rows) return <p className="muted">Loading…</p>
+  const low = (v) => v != null && Number(v) < 3
+  return (
+    <div className="card">
+      <div className="inline">
+        <h3>Peer ratings across all activities</h3><span className="spacer" />
+        <button className="link" onClick={() => downloadCsv(`${course.name} peer summary.csv`,
+          [['Name', 'Email', 'Team', 'Avg prepared', 'Avg contributed', 'Ratings received', 'Evaluations submitted', 'Evaluations expected'],
+            ...rows.map((r) => [r.name, r.email, r.team_name || '', r.prepared, r.contributed, r.received, r.given, r.expected])])}>Download CSV</button>
+      </div>
+      <table className="tbl small">
+        <thead><tr><th>Student</th><th>Team</th><th>Prepared</th><th>Contributed</th><th>Ratings received</th><th>Completed</th></tr></thead>
+        <tbody>{rows.map((r) => (
+          <tr key={r.email} className={low(r.prepared) || low(r.contributed) ? 'flag' : ''}>
+            <td>{r.name}</td><td>{r.team_name}</td><td>{r.prepared ?? '—'}</td><td>{r.contributed ?? '—'}</td>
+            <td>{r.received}</td><td>{r.given} / {r.expected}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+      <p className="muted small">Averages are 1–5 across every activity with peer evaluation turned on. Open an activity to see its comments.</p>
     </div>
   )
 }

@@ -51,7 +51,8 @@ lists anyone who signed in but isn't on the roster, so you can spot mismatches s
 
 ### 1. Supabase project
 1. Create a free project at supabase.com.
-2. In **SQL Editor**, paste all of `supabase/schema.sql` and click **Run**.
+2. In **SQL Editor**, paste all of `supabase/schema.sql` and click **Run**. Then run each file in
+   `supabase/migrations/` in order (each one once).
 3. Make yourself an instructor (also in SQL Editor):
    ```sql
    insert into app_instructors(email) values ('chapmanj@byui.edu');  -- your sign-in email
@@ -127,7 +128,8 @@ Netlify and Cloudflare Pages also work: the build command is `npm run build` and
 ## Roadmap
 - **Phase 2 polish:** timers, a "pace" mode that steps the whole class through exercises one question at a time, and a
   gallery view of every team's notepad on the projector.
-- **Phase 3, peer evaluation (TEAMMATES replacement):** a contribution rating (equal share ± %), rubric questions,
+- **Peer evaluation, built:** after each tRAT or application exercise, students rate each teammate 1–5 on "came prepared" and "contributed", with an optional comment for the teammate (released anonymously) and an optional private note to you. The Peer evaluations tab shows course-wide averages.
+- **Peer evaluation, still to add (TEAMMATES-style end-of-unit eval):** a contribution rating (equal share ± %), rubric questions,
   comments addressed to the teammate or only to you, self-evaluation, anonymous release, and reminders to anyone who
   hasn't submitted.
 - **Canvas:** grade CSV matched to a Canvas gradebook export, then direct grade sync using your own Canvas token.
