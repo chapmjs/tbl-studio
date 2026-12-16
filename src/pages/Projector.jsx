@@ -45,7 +45,7 @@ export default function Projector() {
       const rows = await q(supabase.from('questions').update({ reveal }).eq('id', question.id).select('id'))
       if (!rows?.length) throw new Error('The change was not saved (no permission to update this question).')
       await reload()
-    } catch (x) { setSaveErr(x.message) } finally { setPending(null) }
+    } catch (x) { console.error('reveal failed', x); setSaveErr(x.message) } finally { setPending(null) }
   }
 
   if (!question) {
@@ -72,6 +72,7 @@ export default function Projector() {
         <span>Question {question.position}{missedOnly && ` · missed by ${missCount(question.id)} team${missCount(question.id) === 1 ? '' : 's'}`}</span>
         <span>{done}/{teams.length} teams done</span>
       </div>
+      {saveErr && <div className="proj-error">Couldn't save: {saveErr}</div>}
       <div className="proj-stem">{question.stem}</div>
       {stage === 'answer' && key != null && <div className="proj-answer">Answer: {letter(key)}</div>}
       <div className="proj-options">
@@ -104,7 +105,6 @@ export default function Projector() {
         <button className={stage === 'scores' ? 'on' : ''} onClick={() => setReveal('scores')}>{sim ? 'Show team choices' : 'Show team scores'}</button>
         <button className={stage === 'answer' ? 'on' : ''} onClick={() => setReveal('answer')}>Reveal answer</button>
         <span className="sep" />
-        {saveErr && <span className="error">{saveErr}</span>}
         <label><input type="checkbox" checked={missedOnly} onChange={(e) => { setMissedOnly(e.target.checked); setIdx(0) }} /> Missed questions only</label>
       </div>
     </div>
