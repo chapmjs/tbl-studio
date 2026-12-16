@@ -133,3 +133,7 @@ Netlify and Cloudflare Pages also work: the build command is `npm run build` and
   comments addressed to the teammate or only to you, self-evaluation, anonymous release, and reminders to anyone who
   hasn't submitted.
 - **Canvas:** grade CSV matched to a Canvas gradebook export, then direct grade sync using your own Canvas token.
+
+## Backups and exports
+- **Weekly database backups** to your own server: see `scripts/backup/README.md`.
+- **Export course data** (button on each course page): a zip of spreadsheet files with the roster, every score, iRAT spread, team attempt, appeal, peer rating and notepad.

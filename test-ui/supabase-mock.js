@@ -57,7 +57,7 @@ const grid = [
 
 class Query {
   constructor(t) { this.t = t; this.f = []; this.one = false; this.op = 'select' }
-  select() { return this } order() { return this } limit() { return this }
+  select() { return this } order() { return this } limit() { return this } range(a, b) { this.rng = [a, b]; return this }
   eq(c, v) { this.f.push((r) => r[c] === v); return this }
   in(c, vs) { this.f.push((r) => vs.includes(r[c])); return this }
   single() { this.one = true; return this } maybeSingle() { this.one = 'maybe'; return this }
@@ -67,6 +67,7 @@ class Query {
     let data = (db[this.t] || []).filter((r) => this.f.every((fn) => fn(r)))
     if (this.op === 'u') { data.forEach((r) => Object.assign(r, this.patch)) }
     if (this.op === 'w') data = Array.isArray(this.rows) ? this.rows : []
+    if (this.rng) data = data.slice(this.rng[0], this.rng[1] + 1)
     if (this.one) data = data[0] ?? null
     return Promise.resolve({ data, error: null }).then(res, rej)
   }

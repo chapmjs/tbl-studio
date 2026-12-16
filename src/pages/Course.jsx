@@ -6,6 +6,7 @@ import { useAuth } from '../lib/auth'
 import Roster from './Roster'
 import { rpc } from '../lib/supabase'
 import { downloadCsv } from '../lib/format'
+import { exportCourse } from '../lib/exportCourse'
 
 export const STATUS_LABEL = {
   draft: 'Draft', irat: 'iRAT open', trat: 'tRAT open', open: 'Open', closed: 'Closed',
@@ -60,8 +61,18 @@ function StudentCourse({ course }) {
 
 function InstructorCourse({ course }) {
   const [tab, setTab] = useState('activities')
+  const [exporting, setExporting] = useState(null)
+  const doExport = async () => {
+    try { await exportCourse(course, (m) => setExporting(`Exporting ${m}…`)); setExporting(null) }
+    catch (x) { setExporting(`Export failed: ${x.message}`) }
+  }
   return (
     <>
+      <div className="inline export-bar">
+        <span className="spacer" />
+        {exporting && <span className="muted small">{exporting}</span>}
+        <button onClick={doExport} disabled={exporting?.startsWith('Exporting')}>⬇ Export course data</button>
+      </div>
       <nav className="tabs">
         {[['activities', 'Activities'], ['roster', 'Roster & teams'], ['peer', 'Peer evaluations'], ['instructors', 'Instructors']].map(([k, l]) => (
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>
