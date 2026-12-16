@@ -61,10 +61,11 @@ class Query {
   eq(c, v) { this.f.push((r) => r[c] === v); return this }
   in(c, vs) { this.f.push((r) => vs.includes(r[c])); return this }
   single() { this.one = true; return this } maybeSingle() { this.one = 'maybe'; return this }
-  insert(rows) { this.op = 'w'; this.rows = rows; return this } update() { this.op = 'w'; return this }
+  insert(rows) { this.op = 'w'; this.rows = rows; return this } update(patch) { this.op = 'u'; this.patch = patch; return this }
   upsert() { this.op = 'w'; return this } delete() { this.op = 'w'; return this }
   then(res, rej) {
     let data = (db[this.t] || []).filter((r) => this.f.every((fn) => fn(r)))
+    if (this.op === 'u') { data.forEach((r) => Object.assign(r, this.patch)) }
     if (this.op === 'w') data = Array.isArray(this.rows) ? this.rows : []
     if (this.one) data = data[0] ?? null
     return Promise.resolve({ data, error: null }).then(res, rej)

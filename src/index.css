@@ -176,3 +176,6 @@ details.card summary { cursor: pointer; font-weight: 600; }
 .tbl tr.flag td { background: var(--warn-soft); }
 .peer-comment { padding: .2rem 0; }
 @media (max-width: 600px) { .peer-label { min-width: 0; width: 100%; } .scale-legend { margin-left: 0; } }
+.proj-answer { display: inline-block; font-size: 1.6rem; font-weight: 700; background: #1f5a3c; color: #dff7e8; padding: .3rem 1rem; border-radius: 10px; margin-bottom: 1rem; }
+.proj-opt.dim { opacity: .45; }
+.proj-controls .error { color: #ff9a8f; }

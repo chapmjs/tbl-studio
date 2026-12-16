@@ -19,11 +19,14 @@ export default function Projector() {
       q(supabase.from('teams').select('*').eq('course_id', a.course_id).order('name')),
       rpc('team_question_scores', { p_assessment: id }),
     ])
-    return { a, questions, teams, grid }
+    const keys = questions.length ? await q(supabase.from('answer_keys').select('*').in('question_id', questions.map((x) => x.id))) : []
+    return { a, questions, teams, grid, keys: Object.fromEntries(keys.map((k) => [k.question_id, k.correct])) }
   }, [id])
   useLive('projector', [{ table: 'team_progress' }, { table: 'appeals' }, { table: 'questions', filter: `assessment_id=eq.${id}` }], reload)
   const [idx, setIdx] = useState(0)
   const [missedOnly, setMissedOnly] = useState(false)
+  const [pending, setPending] = useState(null) // { id, reveal } shown immediately while saving
+  const [saveErr, setSaveErr] = useState(null)
 
   if (err) return <div className="projector"><p className="error">{err}</p></div>
   if (!d) return <div className="projector muted">Loading…</div>
@@ -36,7 +39,14 @@ export default function Projector() {
     : questions
   const question = order[Math.min(idx, order.length - 1)]
 
-  const setReveal = async (reveal) => { await q(supabase.from('questions').update({ reveal }).eq('id', question.id)); reload() }
+  const setReveal = async (reveal) => {
+    setSaveErr(null); setPending({ id: question.id, reveal })
+    try {
+      const rows = await q(supabase.from('questions').update({ reveal }).eq('id', question.id).select('id'))
+      if (!rows?.length) throw new Error('The change was not saved (no permission to update this question).')
+      await reload()
+    } catch (x) { setSaveErr(x.message) } finally { setPending(null) }
+  }
 
   if (!question) {
     return (
@@ -50,7 +60,8 @@ export default function Projector() {
 
   const cells = cellsFor(question.id)
   const done = cells.filter((c) => c.solved).length
-  const stage = question.reveal
+  const stage = pending?.id === question.id ? pending.reveal : question.reveal
+  const key = d.keys[question.id]
   const firsts = question.options.map((_, i) => cells.filter((c) => c.first_choice === i).length)
   const maxFirst = Math.max(1, ...firsts)
 
@@ -62,10 +73,11 @@ export default function Projector() {
         <span>{done}/{teams.length} teams done</span>
       </div>
       <div className="proj-stem">{question.stem}</div>
+      {stage === 'answer' && key != null && <div className="proj-answer">Answer: {letter(key)}</div>}
       <div className="proj-options">
         {question.options.map((o, i) => (
-          <div key={i} className={`proj-opt ${stage === 'answer' && i === question_key(cells) ? 'right' : ''}`}>
-            <b>{letter(i)}</b><span>{o}</span>
+          <div key={i} className={`proj-opt ${stage === 'answer' ? (i === key ? 'right' : 'dim') : ''}`}>
+            <b>{letter(i)}</b><span>{o}{stage === 'answer' && i === key && ' ✓'}</span>
             {stage === 'answer' && <span className="proj-bar"><span style={{ width: `${(100 * firsts[i]) / maxFirst}%` }} /><em>{firsts[i] || ''}</em></span>}
           </div>
         ))}
@@ -92,11 +104,9 @@ export default function Projector() {
         <button className={stage === 'scores' ? 'on' : ''} onClick={() => setReveal('scores')}>{sim ? 'Show team choices' : 'Show team scores'}</button>
         <button className={stage === 'answer' ? 'on' : ''} onClick={() => setReveal('answer')}>Reveal answer</button>
         <span className="sep" />
+        {saveErr && <span className="error">{saveErr}</span>}
         <label><input type="checkbox" checked={missedOnly} onChange={(e) => { setMissedOnly(e.target.checked); setIdx(0) }} /> Missed questions only</label>
       </div>
     </div>
   )
 }
-
-// team_question_scores carries the key on every row (instructor only).
-const question_key = (cells) => cells[0]?.correct
