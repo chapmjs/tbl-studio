@@ -1,0 +1,138 @@
+// Runs schema.sql inside PGlite (in-process Postgres) with small stubs for
+// Supabase's auth schema, then plays through an iRAT → tRAT → appeal flow.
+// Usage: node supabase/test/run-tests.mjs
+import { PGlite } from '@electric-sql/pglite';
+import { readFileSync } from 'node:fs';
+
+const db = new PGlite();
+const schema = readFileSync(new URL('../schema.sql', import.meta.url), 'utf8');
+
+await db.exec(`
+  create role anon; create role authenticated;
+  create schema auth;
+  create function auth.jwt() returns jsonb language sql stable as
+    $$ select jsonb_build_object('email', current_setting('test.email', true)) $$;
+  create publication supabase_realtime;
+  grant usage on schema public, auth to authenticated;
+  grant execute on function auth.jwt() to authenticated;
+  alter default privileges in schema public grant all on tables to authenticated;
+  alter default privileges in schema public grant all on sequences to authenticated;
+`);
+await db.exec(schema);
+
+let fails = 0;
+const ok = (cond, msg) => { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if (!cond) fails++; };
+async function as(email, sql, params = []) {
+  await db.exec(`reset role; select set_config('test.email', '${email}', false); set role authenticated;`);
+  try { return await db.query(sql, params); } finally { await db.exec('reset role'); }
+}
+async function expectError(email, sql, params, pattern, msg) {
+  try { await as(email, sql, params); ok(false, msg + ' (no error)'); }
+  catch (e) { ok(pattern.test(e.message), `${msg} → "${e.message}"`); }
+}
+
+const I = 'prof@byui.edu';
+await db.query(`insert into app_instructors values ($1)`, [I]);
+
+console.log('Setup');
+const course = (await as(I, `select create_course('SCM 461','W27') id`)).rows[0].id;
+ok(!!course, 'instructor creates course');
+await expectError('stu@byui.edu', `select create_course('x','y')`, [], /Only instructors/, 'student cannot create course');
+
+const t1 = (await as(I, `insert into teams(course_id,name) values ($1,'Team 1') returning id`, [course])).rows[0].id;
+const t2 = (await as(I, `insert into teams(course_id,name) values ($1,'Team 2') returning id`, [course])).rows[0].id;
+const S = ['a@byui.edu', 'b@byui.edu', 'c@byui.edu', 'd@byui.edu'];
+await as(I, `insert into enrollments values ($1,$2,'Ann',$3),($1,$4,'Ben',$3),($1,$5,'Cat',$6),($1,$7,'Dan',$6)`,
+  [course, S[0], t1, S[1], S[2], t2, S[3]]);
+
+const rat = (await as(I, `insert into assessments(course_id,title,kind) values ($1,'RAT 1','rat') returning id`, [course])).rows[0].id;
+const q1 = (await as(I, `insert into questions(assessment_id,position,stem,options) values ($1,1,'Q1',array['a','b','c','d','e']) returning id`, [rat])).rows[0].id;
+const q2 = (await as(I, `insert into questions(assessment_id,position,stem,options) values ($1,2,'Q2',array['a','b','c','d']) returning id`, [rat])).rows[0].id;
+await as(I, `insert into answer_keys values ($1,2),($2,0)`, [q1, q2]);
+
+console.log('Visibility');
+ok((await as(S[0], `select * from assessments`)).rows.length === 0, 'students cannot see draft assessments');
+await as(I, `update assessments set status='irat' where id=$1`, [rat]);
+ok((await as(S[0], `select * from questions`)).rows.length === 2, 'students see questions once open');
+ok((await as(S[0], `select * from answer_keys`)).rows.length === 0, 'students cannot read answer keys');
+ok((await as('stranger@byui.edu', `select * from questions`)).rows.length === 0, 'non-enrolled user sees nothing');
+ok((await as(S[0], `select * from enrollments`)).rows.length === 2, 'student sees only own team roster');
+await expectError(S[0], `insert into team_progress(question_id,team_id) values ($1,$2)`, [q1, t1], /permission|denied|policy/i, 'student cannot write progress directly');
+
+console.log('iRAT');
+await expectError(S[0], `select submit_irat($1,$2)`, [rat, { [q1]: [5, 0, 0, 0, 0], [q2]: [1, 1, 1, 0] }], /must total 4/, 'rejects wrong total');
+await as(S[0], `select submit_irat($1,$2)`, [rat, { [q1]: [0, 0, 5, 0, 0], [q2]: [4, 0, 0, 0] }]);   // 5 + 4
+await as(S[1], `select submit_irat($1,$2)`, [rat, { [q1]: [1, 1, 3, 0, 0], [q2]: [2, 2, 0, 0] }]);   // 3 + 2
+await as(S[2], `select submit_irat($1,$2)`, [rat, { [q1]: [5, 0, 0, 0, 0], [q2]: [0, 4, 0, 0] }]);   // 0 + 0
+await expectError(S[0], `select submit_irat($1,$2)`, [rat, { [q1]: [0, 0, 5, 0, 0], [q2]: [4, 0, 0, 0] }], /already submitted/, 'cannot resubmit');
+await expectError(S[0], `select set_pick($1,2)`, [q1], /not open/, 'team picks blocked during iRAT');
+
+console.log('tRAT');
+await as(I, `update assessments set status='trat' where id=$1`, [rat]);
+await expectError(S[3], `select submit_irat($1,$2)`, [rat, { [q1]: [0, 0, 5, 0, 0], [q2]: [4, 0, 0, 0] }], /not open/, 'iRAT closed once tRAT opens');
+await as(S[0], `select set_pick($1,1)`, [q1]);
+ok((await as(S[1], `select * from team_picks`)).rows.length === 1, 'teammate sees pick');
+ok((await as(S[2], `select * from team_picks`)).rows.length === 0, 'other team cannot see pick');
+let r = (await as(S[1], `select confirm_team_choice($1,1) r`, [q1])).rows[0].r;
+ok(r.correct === false && r.points_left === 4, 'wrong first try → 4 points left');
+await expectError(S[0], `select set_pick($1,1)`, [q1], /already tried/, 'cannot re-pick a tried option');
+r = (await as(S[0], `select confirm_team_choice($1,2) r`, [q1])).rows[0].r;
+ok(r.correct === true, 'second try correct');
+await expectError(S[0], `select confirm_team_choice($1,3)`, [q1], /already finished/, 'cannot answer after solving');
+r = (await as(S[0], `select confirm_team_choice($1,0) r`, [q2])).rows[0].r;
+ok(r.correct === true, 'team 1 gets Q2 first try');
+// Team 2: Q1 wrong 3 times then right (5-3=2); Q2 wrong once then right (4-1=3)
+for (const ch of [0, 1, 3]) await as(S[2], `select confirm_team_choice($1,$2)`, [q1, ch]);
+await as(S[3], `select confirm_team_choice($1,2)`, [q1]);
+await as(S[3], `select confirm_team_choice($1,1)`, [q2]);
+await as(S[3], `select confirm_team_choice($1,0)`, [q2]);
+
+console.log('Burns & appeals');
+await expectError(S[0], `select set_burn($1,true)`, [q2], /missed/, 'cannot burn a question answered right first time');
+await as(S[0], `select set_burn($1,true)`, [q1]);
+await as(S[2], `select set_burn($1,true)`, [q2]);
+await expectError(S[2], `select save_appeal($1,'short',true)`, [q2], /few sentences/, 'appeal needs some text');
+await expectError(S[2], `select save_appeal($1,'x',false)`, [q1], /burning question first/, 'appeal needs a burn flag');
+await as(S[2], `select save_appeal($1,'Option A is also defensible because the chapter says so on p. 12.',true)`, [q2]);
+await as(S[0], `select save_appeal($1,'We think B and C both describe throughput accurately per the reading.',true)`, [q1]);
+await expectError(S[3], `select save_appeal($1,'changing it after submit......',false)`, [q2], /already submitted/, 'cannot edit submitted appeal');
+await expectError(S[2], `select review_appeal($1,$2,'approved',null)`, [q2, t2], /Instructors only/, 'students cannot approve');
+await as(I, `select review_appeal($1,$2,'approved','Good point')`, [q2, t2]);
+await as(I, `select review_appeal($1,$2,'denied','Chapter is explicit')`, [q1, t1]);
+
+console.log('Scores');
+await expectError(S[0], `select * from assessment_scores($1)`, [rat], /not available/, 'students cannot see scores before release');
+const sc = Object.fromEntries((await as(I, `select * from assessment_scores($1)`, [rat])).rows.map(x => [x.email, x]));
+ok(sc[S[0]].irat === 9 && sc[S[0]].irat_max === 9, 'Ann iRAT 9/9');
+ok(sc[S[1]].irat === 5, 'Ben iRAT 5 (3+2)');
+ok(sc[S[2]].irat === 0, 'Cat iRAT 0');
+ok(sc[S[3]].irat_submitted === false, 'Dan flagged as not submitted');
+ok(sc[S[0]].team_score === 8, 'Team 1 = 4 + 4 = 8 (appeal denied)');
+ok(sc[S[2]].team_score === 6, 'Team 2 = 2 + 4 (appeal approved) = 6');
+const grid = (await as(I, `select * from team_question_scores($1)`, [rat])).rows;
+ok(grid.find(g => g.team_id === t2 && g.qpos === 1).tries === 4, 'grid shows 4 tries for Team 2 Q1');
+await as(I, `update assessments set scores_released=true where id=$1`, [rat]);
+const mine = (await as(S[1], `select * from assessment_scores($1)`, [rat])).rows;
+ok(mine.length === 1 && mine[0].email === S[1], 'student sees only own score after release');
+
+console.log('Application exercise (simultaneous)');
+const ae = (await as(I, `insert into assessments(course_id,title,kind,status,feedback) values ($1,'AE 1','ae','open','simultaneous') returning id`, [course])).rows[0].id;
+const aq = (await as(I, `insert into questions(assessment_id,position,stem,options) values ($1,1,'AE Q',array['x','y','z']) returning id`, [ae])).rows[0].id;
+await as(I, `insert into answer_keys values ($1,1)`, [aq]);
+r = (await as(S[0], `select confirm_team_choice($1,1) r`, [aq])).rows[0].r;
+ok(r.correct === null && r.solved === true, 'simultaneous mode hides correctness and locks');
+await expectError(S[1], `select confirm_team_choice($1,2)`, [aq], /already finished/, 'locked after one answer');
+await as(S[2], `select confirm_team_choice($1,0)`, [aq]);
+ok((await as(S[0], `select * from answer_keys where question_id=$1`, [aq])).rows.length === 0, 'key hidden before reveal');
+await as(I, `update questions set reveal='answer' where id=$1`, [aq]);
+ok((await as(S[0], `select * from answer_keys where question_id=$1`, [aq])).rows.length === 1, 'key visible after reveal');
+const aeg = (await as(I, `select * from team_question_scores($1)`, [ae])).rows;
+ok(aeg.find(g => g.team_id === t1).points === 3 && aeg.find(g => g.team_id === t2).points === 0, 'AE scores 3 / 0');
+
+console.log('Notes');
+await as(S[0], `insert into notes(question_id,team_id,doc,plain) values ($1,$2,'','hi')`, [aq, t1]);
+await expectError(S[2], `insert into notes(question_id,team_id,doc,plain) values ($1,$2,'','x')`, [aq, t1], /policy|permission/i, 'other team cannot write our notepad');
+ok((await as(S[2], `select * from notes`)).rows.length === 0, 'other team cannot read our notepad');
+
+console.log(fails ? `\n${fails} FAILED` : '\nAll tests passed');
+process.exit(fails ? 1 : 0);

@@ -1,0 +1,149 @@
+import { useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { supabase, q } from '../lib/supabase'
+import { useLive, useLoad } from '../lib/hooks'
+import { useAuth } from '../lib/auth'
+import Roster from './Roster'
+
+export const STATUS_LABEL = {
+  draft: 'Draft', irat: 'iRAT open', trat: 'tRAT open', open: 'Open', closed: 'Closed',
+}
+
+export default function Course() {
+  const { courseId } = useParams()
+  const { email } = useAuth()
+  const [data, err] = useLoad(async () => {
+    const course = (await q(supabase.from('courses').select('*').eq('id', courseId)))[0]
+    const teach = (await q(supabase.from('course_instructors').select('email').eq('course_id', courseId).eq('email', email))).length > 0
+    return { course, teach }
+  }, [courseId, email])
+  if (err) return <p className="error">{err}</p>
+  if (!data) return <p className="muted">Loading…</p>
+  if (!data.course) return <p>Course not found, or you're not on its roster.</p>
+  return (
+    <div>
+      <div className="crumbs"><Link to="/">Courses</Link></div>
+      <h1>{data.course.name} <span className="muted small">{data.course.term}</span></h1>
+      {data.teach ? <InstructorCourse course={data.course} /> : <StudentCourse course={data.course} />}
+    </div>
+  )
+}
+
+function StudentCourse({ course }) {
+  const { email } = useAuth()
+  const [data, , reload] = useLoad(async () => {
+    const me = (await q(supabase.from('enrollments').select('team_id, teams(name)').eq('course_id', course.id).eq('email', email)))[0]
+    const list = await q(supabase.from('assessments').select('*').eq('course_id', course.id).order('position').order('created_at'))
+    return { team: me?.teams?.name, list }
+  }, [course.id])
+  useLive('student-course', [{ table: 'assessments', filter: `course_id=eq.${course.id}` }], reload)
+  if (!data) return null
+  return (
+    <>
+      <p className="muted">Your team: <b>{data.team || 'not assigned yet'}</b></p>
+      <div className="list">
+        {data.list.length === 0 && <p className="muted">Nothing is open yet.</p>}
+        {data.list.map((a) => (
+          <Link key={a.id} to={`/a/${a.id}`} className={`card list-item ${a.status !== 'closed' ? 'live' : ''}`}>
+            <span>{a.title}</span>
+            <span className="muted small">{a.kind === 'rat' ? 'Readiness assurance' : 'Application exercise'}</span>
+            <span className={`status s-${a.status}`}>{STATUS_LABEL[a.status]}</span>
+          </Link>
+        ))}
+      </div>
+    </>
+  )
+}
+
+function InstructorCourse({ course }) {
+  const [tab, setTab] = useState('activities')
+  return (
+    <>
+      <nav className="tabs">
+        {[['activities', 'Activities'], ['roster', 'Roster & teams'], ['instructors', 'Instructors']].map(([k, l]) => (
+          <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>
+        ))}
+      </nav>
+      {tab === 'activities' && <Activities course={course} />}
+      {tab === 'roster' && <Roster course={course} />}
+      {tab === 'instructors' && <Instructors course={course} />}
+    </>
+  )
+}
+
+function Activities({ course }) {
+  const nav = useNavigate()
+  const [list, err, reload] = useLoad(
+    () => q(supabase.from('assessments').select('*, questions(count)').eq('course_id', course.id).order('position').order('created_at')),
+    [course.id])
+  const [title, setTitle] = useState('')
+  const [kind, setKind] = useState('rat')
+  const [feedback, setFeedback] = useState('immediate')
+  const [msg, setMsg] = useState(null)
+
+  const create = async (e) => {
+    e.preventDefault()
+    try {
+      const row = await q(supabase.from('assessments').insert({
+        course_id: course.id, title, kind, feedback: kind === 'rat' ? 'immediate' : feedback,
+        position: (list?.length || 0) + 1,
+      }).select().single())
+      nav(`/i/${row.id}`)
+    } catch (x) { setMsg(x.message) }
+  }
+
+  return (
+    <>
+      {err && <p className="error">{err}</p>}
+      <div className="list">
+        {list?.map((a) => (
+          <Link key={a.id} to={`/i/${a.id}`} className="card list-item">
+            <span>{a.title}</span>
+            <span className="muted small">
+              {a.kind === 'rat' ? 'RAT (iRAT + tRAT)' : `Application exercise · ${a.feedback === 'simultaneous' ? 'simultaneous report' : 'scratch-off'}`}
+              {' · '}{a.questions?.[0]?.count ?? 0} questions
+            </span>
+            <span className={`status s-${a.status}`}>{STATUS_LABEL[a.status]}</span>
+          </Link>
+        ))}
+      </div>
+      <form className="card row-form" onSubmit={create}>
+        <h3>New activity</h3>
+        <input placeholder="Title, e.g. Chapter 3 RAT" value={title} onChange={(e) => setTitle(e.target.value)} required />
+        <select value={kind} onChange={(e) => setKind(e.target.value)}>
+          <option value="rat">Readiness assurance test (iRAT → tRAT)</option>
+          <option value="ae">Application exercise (team)</option>
+        </select>
+        {kind === 'ae' && (
+          <select value={feedback} onChange={(e) => setFeedback(e.target.value)}>
+            <option value="immediate">Scratch-off: retry until correct, lose a point per miss</option>
+            <option value="simultaneous">Simultaneous report: one locked answer, you reveal</option>
+          </select>
+        )}
+        <button className="primary">Create</button>
+        {msg && <p className="error">{msg}</p>}
+      </form>
+    </>
+  )
+}
+
+function Instructors({ course }) {
+  const [list, err, reload] = useLoad(() => q(supabase.from('course_instructors').select('*').eq('course_id', course.id)), [course.id])
+  const [email, setEmail] = useState('')
+  const [msg, setMsg] = useState(err)
+  return (
+    <div className="card">
+      <p className="muted small">Co-instructors and TAs listed here can run activities and review appeals.</p>
+      <ul>{list?.map((i) => <li key={i.email}>{i.email}</li>)}</ul>
+      <form className="inline" onSubmit={async (e) => {
+        e.preventDefault()
+        try { await q(supabase.from('course_instructors').insert({ course_id: course.id, email: email.trim().toLowerCase() })); setEmail(''); reload() }
+        catch (x) { setMsg(x.message) }
+      }}>
+        <input type="email" placeholder="colleague@byui.edu" value={email} onChange={(e) => setEmail(e.target.value)} required />
+        <button>Add</button>
+      </form>
+      {msg && <p className="error">{msg}</p>}
+    </div>
+  )
+}

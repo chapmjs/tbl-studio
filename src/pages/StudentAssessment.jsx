@@ -1,0 +1,179 @@
+import { useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import { supabase, q, rpc } from '../lib/supabase'
+import { useLive, useLoad, useTeamChannel } from '../lib/hooks'
+import { useAuth } from '../lib/auth'
+import { letter } from '../lib/format'
+import IratForm from '../components/IratForm'
+import TeamQuestion from '../components/TeamQuestion'
+import Appeals from '../components/Appeals'
+import Notepad from '../components/Notepad'
+
+export default function StudentAssessment() {
+  const { id } = useParams()
+  const { email } = useAuth()
+  const [base, err, reload] = useLoad(async () => {
+    const a = await q(supabase.from('assessments').select('*, courses(name)').eq('id', id).single())
+    const questions = await q(supabase.from('questions').select('*').eq('assessment_id', id).order('position'))
+    const me = (await q(supabase.from('enrollments').select('team_id, teams(id, name)').eq('course_id', a.course_id).eq('email', email)))[0]
+    const submitted = a.kind === 'rat'
+      ? (await q(supabase.from('irat_submissions').select('submitted_at').eq('assessment_id', id).eq('email', email))).length > 0
+      : false
+    return { a, questions, team: me?.teams || null, submitted }
+  }, [id, email])
+  useLive('assessment', [
+    { table: 'assessments', filter: `id=eq.${id}` },
+    { table: 'questions', filter: `assessment_id=eq.${id}` },
+  ], reload)
+
+  if (err) return <p className="error">{err}</p>
+  if (!base) return <p className="muted">Loading…</p>
+  const { a, questions, team, submitted } = base
+
+  let body
+  if (a.status === 'closed' || a.scores_released) body = <Results a={a} questions={questions} team={team} email={email} />
+  else if (a.kind === 'rat' && a.status === 'irat') {
+    body = submitted
+      ? <div className="card center-text"><h2>iRAT submitted ✓</h2><p className="muted">Wait for your instructor to start the team test. This page will update on its own.</p></div>
+      : <IratForm assessment={a} questions={questions} email={email} onSubmitted={reload} />
+  } else if ((a.kind === 'rat' && a.status === 'trat') || (a.kind === 'ae' && a.status === 'open')) {
+    body = team ? <TeamRunner a={a} questions={questions} team={team} email={email} />
+      : <p className="card">You haven't been placed on a team yet. Let your instructor know.</p>
+  } else body = <p className="card muted">This activity isn't open right now.</p>
+
+  return (
+    <div>
+      <div className="crumbs"><Link to={`/c/${a.course_id}`}>{a.courses?.name}</Link></div>
+      <h1>{a.title} <span className="muted small">{phase(a)}</span></h1>
+      {body}
+    </div>
+  )
+}
+
+const phase = (a) => a.status === 'closed' ? 'closed'
+  : a.kind === 'rat' ? (a.status === 'irat' ? 'Individual (iRAT)' : a.status === 'trat' ? 'Team (tRAT)' : '')
+  : 'Team exercise'
+
+function useTeamData(a, questions, team, active = true) {
+  const [data, , reload] = useLoad(async () => {
+    const ids = questions.map((x) => x.id)
+    const [members, picks, progress, attempts, burns, appeals, keys] = await Promise.all([
+      q(supabase.from('enrollments').select('email, name').eq('team_id', team.id).order('name')),
+      q(supabase.from('team_picks').select('*').eq('team_id', team.id).in('question_id', ids)),
+      q(supabase.from('team_progress').select('*').eq('team_id', team.id).in('question_id', ids)),
+      q(supabase.from('team_attempts').select('*').eq('team_id', team.id).in('question_id', ids).order('id')),
+      q(supabase.from('burns').select('*').eq('team_id', team.id).in('question_id', ids)),
+      q(supabase.from('appeals').select('*').eq('team_id', team.id).in('question_id', ids)),
+      q(supabase.from('answer_keys').select('*').in('question_id', ids)),
+    ])
+    return {
+      members, picks, attempts, burns, appeals,
+      progress: Object.fromEntries(progress.map((p) => [p.question_id, p])),
+      keys: Object.fromEntries(keys.map((k) => [k.question_id, k.correct])),
+    }
+  }, [team.id, questions.map((x) => x.id + x.reveal).join()])
+  const f = `team_id=eq.${team.id}`
+  useLive(`team-${team.id}`, ['team_picks', 'team_progress', 'team_attempts', 'burns', 'appeals'].map((table) => ({ table, filter: f })), reload, active)
+  return data ? { ...data, reload } : null
+}
+
+function TeamRunner({ a, questions, team, email }) {
+  const data = useTeamData(a, questions, team)
+  const [present] = useTeamChannel(team.id, a.id, email)
+  const [idx, setIdx] = useState(0)
+  const [showAll, setShowAll] = useState(false)
+  const [notes, setNotes] = useState(a.kind === 'ae')
+  if (!data) return <p className="muted">Loading team…</p>
+  const doneCount = questions.filter((x) => data.progress[x.id]?.solved).length
+  const allDone = doneCount === questions.length
+  const shown = showAll ? questions : [questions[idx]].filter(Boolean)
+
+  return (
+    <div>
+      <div className="team-bar card">
+        <b>{team.name}</b>
+        <span className="members">
+          {data.members.map((m) => (
+            <span key={m.email} className={`member ${present.includes(m.email) ? 'here' : ''}`} title={present.includes(m.email) ? 'here' : 'not on this page'}>
+              {m.name}{m.email === email ? ' (you)' : ''}
+            </span>
+          ))}
+        </span>
+        <span className="spacer" />
+        <span className="muted small">{doneCount}/{questions.length} done</span>
+      </div>
+      <div className="qnav">
+        {questions.map((x, i) => {
+          const p = data.progress[x.id]
+          const missed = data.attempts.some((t) => t.question_id === x.id && t.correct === false)
+          return (
+            <button key={x.id} className={`qdot ${i === idx && !showAll ? 'cur' : ''} ${p?.solved ? (missed ? 'missed' : 'done') : p?.tried?.length ? 'missed' : ''}`}
+              onClick={() => { setShowAll(false); setIdx(i) }}>{x.position}</button>
+          )
+        })}
+        <button className="link small" onClick={() => setShowAll(!showAll)}>{showAll ? 'One at a time' : 'Show all'}</button>
+        <label className="check small"><input type="checkbox" checked={notes} onChange={(e) => setNotes(e.target.checked)} /> Notepad</label>
+      </div>
+      {shown.map((x) => (
+        <TeamQuestion key={x.id} question={x} assessment={a} team={team} data={data} me={email} present={present} showNotepad={notes} />
+      ))}
+      {!showAll && (
+        <div className="inline">
+          <button disabled={idx === 0} onClick={() => setIdx(idx - 1)}>← Previous</button>
+          <button disabled={idx >= questions.length - 1} onClick={() => setIdx(idx + 1)}>Next →</button>
+        </div>
+      )}
+      {a.kind === 'rat' && (allDone
+        ? <Appeals questions={questions} data={data} />
+        : data.burns.length > 0 && <p className="muted small">Appeal write-ups open when your team finishes every question.</p>)}
+      {allDone && a.kind === 'rat' && !data.burns.length && <div className="card center-text"><h2>Done ✓</h2><p className="muted">Your team finished the tRAT.</p></div>}
+    </div>
+  )
+}
+
+function Results({ a, questions, team, email }) {
+  const [data, err] = useLoad(async () => {
+    const [mine, grid, irat, keys] = await Promise.all([
+      rpc('assessment_scores', { p_assessment: a.id }),
+      team ? rpc('team_question_scores', { p_assessment: a.id }) : [],
+      a.kind === 'rat' ? q(supabase.from('irat_responses').select('*').eq('assessment_id', a.id).eq('email', email)) : [],
+      q(supabase.from('answer_keys').select('*').in('question_id', questions.map((x) => x.id))),
+    ])
+    return {
+      me: mine[0], grid: Object.fromEntries(grid.map((g) => [g.question_id, g])),
+      irat: Object.fromEntries(irat.map((r) => [r.question_id, r.allocation])),
+      keys: Object.fromEntries(keys.map((k) => [k.question_id, k.correct])),
+    }
+  }, [a.id, a.status, a.scores_released])
+  const [openNote, setOpenNote] = useState(null)
+  if (err) return <p className="card muted">{err}</p>
+  if (!data) return <p className="muted">Loading results…</p>
+  const { me } = data
+  return (
+    <div>
+      <div className="score-cards">
+        {a.kind === 'rat' && <div className="card stat"><div className="big">{me?.irat ?? 0}<span className="muted">/{me?.irat_max}</span></div>iRAT</div>}
+        <div className="card stat"><div className="big">{me?.team_score ?? 0}<span className="muted">/{me?.team_max}</span></div>{a.kind === 'rat' ? 'tRAT' : 'Team'}</div>
+      </div>
+      <table className="tbl">
+        <thead><tr><th>#</th><th>Answer</th>{a.kind === 'rat' && <th>Your iRAT</th>}<th>Team</th><th>Appeal</th><th /></tr></thead>
+        <tbody>
+          {questions.map((x) => {
+            const k = data.keys[x.id], g = data.grid[x.id], al = data.irat[x.id]
+            return (
+              <tr key={x.id}>
+                <td>{x.position}</td>
+                <td>{k != null ? letter(k) : '—'}</td>
+                {a.kind === 'rat' && <td>{al ? `${al[k] ?? 0}/${x.options.length}` : '—'}</td>}
+                <td>{g ? `${g.points}/${g.max_points}` : '—'}</td>
+                <td>{g?.appeal_status || ''}</td>
+                <td>{team && <button className="link small" onClick={() => setOpenNote(openNote === x.id ? null : x.id)}>notes</button>}</td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+      {openNote && team && <Notepad teamId={team.id} questionId={openNote} readOnly />}
+    </div>
+  )
+}

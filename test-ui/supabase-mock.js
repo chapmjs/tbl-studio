@@ -1,0 +1,96 @@
+// In-memory stand-in for lib/supabase.js, used only for UI smoke tests (vite.mock.config.js).
+const email = localStorage.getItem('mockEmail') || 'a@byui.edu'
+const T = { t1: { id: 't1', name: 'Team 1' }, t2: { id: 't2', name: 'Team 2' }, t3: { id: 't3', name: 'Team 3' } }
+const db = {
+  courses: [{ id: 'c1', name: 'SCM 461', term: 'Winter 2027' }],
+  course_instructors: [{ course_id: 'c1', email: 'prof@byui.edu' }],
+  teams: Object.values(T).map((t) => ({ ...t, course_id: 'c1' })),
+  enrollments: [
+    { course_id: 'c1', email: 'a@byui.edu', name: 'Ann Lee', team_id: 't1', teams: T.t1 },
+    { course_id: 'c1', email: 'b@byui.edu', name: 'Ben Ortiz', team_id: 't1', teams: T.t1 },
+    { course_id: 'c1', email: 'e@byui.edu', name: 'Eve Park', team_id: 't1', teams: T.t1 },
+    { course_id: 'c1', email: 'c@byui.edu', name: 'Cat Ng', team_id: 't2', teams: T.t2 },
+    { course_id: 'c1', email: 'd@byui.edu', name: 'Dan Fox', team_id: 't3', teams: T.t3 },
+  ],
+  logins: [{ email: 'a@byui.edu', name: 'Ann Lee', last_seen: new Date().toISOString() }, { email: 'zz@byui.edu', name: 'Zed Unknown', last_seen: new Date().toISOString() }],
+  assessments: [
+    { id: 'a1', course_id: 'c1', title: 'Chapter 3 RAT', kind: 'rat', status: localStorage.getItem('mockStatus') || 'trat', feedback: 'immediate', scores_released: false, courses: { name: 'SCM 461' }, questions: [{ count: 3 }] },
+    { id: 'a2', course_id: 'c1', title: 'Process flow AE', kind: 'ae', status: 'open', feedback: 'simultaneous', scores_released: false, courses: { name: 'SCM 461' }, questions: [{ count: 1 }] },
+  ],
+  questions: [
+    { id: 'q1', assessment_id: 'a1', position: 1, stem: 'Which resource determines the capacity of a serial process?', options: ['The first resource', 'The resource with the highest utilization of demand', 'The bottleneck — the resource with the lowest capacity', 'The most expensive resource', 'The last resource'], reveal: 'answer' },
+    { id: 'q2', assessment_id: 'a1', position: 2, stem: "Little's Law relates which three quantities?", options: ['Cost, quality, time', 'Inventory, flow rate, flow time', 'Capacity, utilization, demand', 'Setup, batch, lead time'], reveal: 'scores' },
+    { id: 'q3', assessment_id: 'a1', position: 3, stem: 'If utilization approaches 100%, waiting time…', options: ['falls', 'stays the same', 'grows without bound', 'becomes zero', 'halves'], reveal: 'hidden' },
+    { id: 'q4', assessment_id: 'a2', position: 1, stem: 'Where should the clinic add a nurse?', options: ['Check-in', 'Triage', 'Exam'], reveal: 'hidden' },
+  ],
+  answer_keys: [{ question_id: 'q1', correct: 2 }, { question_id: 'q2', correct: 1 }, { question_id: 'q3', correct: 2 }, { question_id: 'q4', correct: 1 }],
+  irat_submissions: [{ assessment_id: 'a1', email: 'a@byui.edu' }, { assessment_id: 'a1', email: 'b@byui.edu' }],
+  irat_responses: [
+    { assessment_id: 'a1', question_id: 'q1', email: 'a@byui.edu', allocation: [0, 2, 3, 0, 0] },
+    { assessment_id: 'a1', question_id: 'q2', email: 'a@byui.edu', allocation: [0, 4, 0, 0] },
+    { assessment_id: 'a1', question_id: 'q1', email: 'b@byui.edu', allocation: [0, 5, 0, 0, 0] },
+  ],
+  team_picks: [
+    { question_id: 'q2', team_id: 't1', email: 'b@byui.edu', choice: 1, round: 1, picked_at: '2026-01-01T10:00:00Z' },
+    { question_id: 'q2', team_id: 't1', email: 'a@byui.edu', choice: 1, round: 1, picked_at: '2026-01-01T10:00:05Z' },
+  ],
+  team_progress: [
+    { question_id: 'q1', team_id: 't1', tried: [1, 2], solved: true },
+    { question_id: 'q2', team_id: 't1', tried: [2], solved: false },
+  ],
+  team_attempts: [
+    { id: 1, question_id: 'q1', team_id: 't1', choice: 1, correct: false },
+    { id: 2, question_id: 'q1', team_id: 't1', choice: 2, correct: true },
+    { id: 3, question_id: 'q2', team_id: 't1', choice: 2, correct: false },
+  ],
+  burns: [{ question_id: 'q1', team_id: 't1', email: 'b@byui.edu' }],
+  appeals: [{ question_id: 'q1', team_id: 't1', body: 'Option B also describes the constraint because the chapter defines capacity relative to demand.', status: 'submitted', updated_by: 'b@byui.edu' }],
+  notes: [],
+}
+const grid = [
+  ['q1', 1, 't1', 'Team 1', 2, 1, true, 2, 4, 5, 1, 'submitted'], ['q1', 1, 't2', 'Team 2', 3, 0, true, 2, 3, 5, 0, null], ['q1', 1, 't3', 'Team 3', 1, 2, true, 2, 5, 5, 0, null],
+  ['q2', 2, 't1', 'Team 1', 1, 2, false, 1, 0, 4, 0, null], ['q2', 2, 't2', 'Team 2', 1, 1, true, 1, 4, 4, 0, null], ['q2', 2, 't3', 'Team 3', 2, 0, true, 1, 3, 4, 0, null],
+  ['q3', 3, 't2', 'Team 2', 1, 2, true, 2, 5, 5, 0, null],
+].map(([question_id, qpos, team_id, team_name, tries, first_choice, solved, correct, points, max_points, burns, appeal_status]) =>
+  ({ question_id, qpos, team_id, team_name, tries, first_choice, solved, correct, points, max_points, burns, appeal_status }))
+
+class Query {
+  constructor(t) { this.t = t; this.f = []; this.one = false; this.op = 'select' }
+  select() { return this } order() { return this } limit() { return this }
+  eq(c, v) { this.f.push((r) => r[c] === v); return this }
+  in(c, vs) { this.f.push((r) => vs.includes(r[c])); return this }
+  single() { this.one = true; return this } maybeSingle() { this.one = 'maybe'; return this }
+  insert(rows) { this.op = 'w'; this.rows = rows; return this } update() { this.op = 'w'; return this }
+  upsert() { this.op = 'w'; return this } delete() { this.op = 'w'; return this }
+  then(res, rej) {
+    let data = (db[this.t] || []).filter((r) => this.f.every((fn) => fn(r)))
+    if (this.op === 'w') data = Array.isArray(this.rows) ? this.rows : []
+    if (this.one) data = data[0] ?? null
+    return Promise.resolve({ data, error: null }).then(res, rej)
+  }
+}
+const chan = () => {
+  const subs = []
+  const c = { on: (type, _f, cb) => { if (type === 'presence') subs.push(cb); return c },
+    subscribe: (cb) => { setTimeout(() => { cb?.('SUBSCRIBED'); subs.forEach((f) => f()) }, 0); return c }, send: () => {}, track: async () => {},
+    presenceState: () => JSON.parse(localStorage.getItem('mockPresent') || '{}') }
+  return c
+}
+export const configured = true
+export const supabase = {
+  from: (t) => new Query(t),
+  channel: chan, removeChannel: () => {},
+  rpc: async () => ({ data: null, error: null }),
+  auth: {
+    getSession: async () => ({ data: { session: { user: { email, user_metadata: {} } } } }),
+    onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
+    signOut: async () => {},
+  },
+}
+export async function rpc(name, args) {
+  if (name === 'hello') return { email, can_create_courses: email === 'prof@byui.edu' }
+  if (name === 'team_question_scores') return email === 'prof@byui.edu' ? grid : grid.filter((g) => g.team_id === 't1')
+  if (name === 'assessment_scores') return db.enrollments.map((e) => ({ email: e.email, name: e.name, team_name: e.teams.name, irat: 7, irat_max: 14, irat_submitted: e.email < 'c', team_score: 9, team_max: 14 }))
+  console.log('rpc', name, args); return null
+}
+export async function q(b) { const { data } = await b; return data }

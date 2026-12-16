@@ -1,0 +1,336 @@
+import { useMemo, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import { supabase, q, rpc } from '../lib/supabase'
+import { useLive, useLoad } from '../lib/hooks'
+import { letter, parseQuestions, questionsToText, downloadCsv } from '../lib/format'
+import { STATUS_LABEL } from './Course'
+
+export default function InstructorAssessment() {
+  const { id } = useParams()
+  const [d, err, reload] = useLoad(async () => {
+    const a = await q(supabase.from('assessments').select('*, courses(name)').eq('id', id).single())
+    const questions = await q(supabase.from('questions').select('*').eq('assessment_id', id).order('position'))
+    const ids = questions.map((x) => x.id)
+    const [keys, teams, roster, subs, irat, appeals, grid] = await Promise.all([
+      ids.length ? q(supabase.from('answer_keys').select('*').in('question_id', ids)) : [],
+      q(supabase.from('teams').select('*').eq('course_id', a.course_id).order('name')),
+      q(supabase.from('enrollments').select('email, name, team_id').eq('course_id', a.course_id)),
+      q(supabase.from('irat_submissions').select('email').eq('assessment_id', id)),
+      q(supabase.from('irat_responses').select('question_id, allocation').eq('assessment_id', id)),
+      ids.length ? q(supabase.from('appeals').select('*').in('question_id', ids)) : [],
+      rpc('team_question_scores', { p_assessment: id }),
+    ])
+    return { a, questions, keys: Object.fromEntries(keys.map((k) => [k.question_id, k.correct])), teams, roster, subs, irat, appeals, grid }
+  }, [id])
+  useLive('instructor', [
+    { table: 'assessments', filter: `id=eq.${id}` }, { table: 'team_progress' }, { table: 'team_attempts' },
+    { table: 'appeals' }, { table: 'burns' }, { table: 'irat_submissions', filter: `assessment_id=eq.${id}` },
+  ], reload)
+
+  if (err) return <p className="error">{err}</p>
+  if (!d) return <p className="muted">Loading…</p>
+  const { a } = d
+  const live = a.status !== 'draft'
+
+  return (
+    <div>
+      <div className="crumbs"><Link to={`/c/${a.course_id}`}>{a.courses?.name}</Link></div>
+      <h1>{a.title}</h1>
+      <Controls d={d} reload={reload} />
+      {(!live || d.questions.length === 0) && <QuestionEditor d={d} reload={reload} />}
+      {live && <>
+        {a.kind === 'rat' && <IratProgress d={d} />}
+        <ReviewGrid d={d} reload={reload} />
+        {a.kind === 'rat' && <AppealQueue d={d} reload={reload} />}
+        <Scores d={d} />
+        <details className="card"><summary>Questions &amp; answer key</summary><QuestionEditor d={d} reload={reload} /></details>
+      </>}
+    </div>
+  )
+}
+
+function Controls({ d, reload }) {
+  const { a } = d
+  const [err, setErr] = useState(null)
+  const set = async (patch, warn) => {
+    if (warn && !confirm(warn)) return
+    try { await q(supabase.from('assessments').update(patch).eq('id', a.id)); reload() } catch (x) { setErr(x.message) }
+  }
+  const steps = a.kind === 'rat'
+    ? [['draft', 'Draft'], ['irat', 'Open iRAT'], ['trat', 'Start tRAT'], ['closed', 'Close']]
+    : [['draft', 'Draft'], ['open', 'Open'], ['closed', 'Close']]
+  const missingKeys = d.questions.filter((x) => d.keys[x.id] == null).length
+  return (
+    <div className="card controls">
+      <div className="inline">
+        <span className="muted small">{a.kind === 'rat' ? 'RAT' : 'Application exercise'} · {a.feedback === 'simultaneous' ? 'simultaneous report' : 'scratch-off'}</span>
+        <span className={`status s-${a.status}`}>{STATUS_LABEL[a.status]}</span>
+        <span className="spacer" />
+        <a className="button" href={`#/project/${a.id}`} target="_blank" rel="noreferrer">Open projector view ↗</a>
+      </div>
+      <div className="stepper-bar">
+        {steps.map(([s, label]) => (
+          <button key={s} className={a.status === s ? 'on' : ''} disabled={a.status === s || (s !== 'draft' && (d.questions.length === 0 || missingKeys > 0))}
+            onClick={() => set({ status: s },
+              s === 'trat' ? 'Start the tRAT? The iRAT closes for everyone, including students who haven\'t submitted.' :
+              s === 'closed' ? 'Close this activity? Students will see their scores and the answer key.' :
+              s === 'draft' ? 'Move back to draft? Students will no longer see this activity.' : null)}>
+            {label}
+          </button>
+        ))}
+        <label className="check"><input type="checkbox" checked={a.scores_released} onChange={(e) => set({ scores_released: e.target.checked })} /> Show students their scores</label>
+      </div>
+      {missingKeys > 0 && <p className="warn-text small">{missingKeys} question(s) have no answer key.</p>}
+      {err && <p className="error">{err}</p>}
+    </div>
+  )
+}
+
+function QuestionEditor({ d, reload }) {
+  const { a, questions, keys } = d
+  const [text, setText] = useState(() => questionsToText(questions, keys))
+  const [msg, setMsg] = useState(null)
+  const parsed = useMemo(() => parseQuestions(text), [text])
+  const hasWork = d.grid.some((g) => g.tries > 0) || d.subs.length > 0
+  const sameShape = parsed.questions.length === questions.length && parsed.questions.every((p, i) => p.options.length === questions[i].options.length)
+
+  const save = async () => {
+    setMsg(null)
+    if (parsed.errors.length) { setMsg(parsed.errors.join('; ')); return }
+    try {
+      if (hasWork) {
+        if (!sameShape) { setMsg('Students have already answered. You can fix wording or the key, but not add/remove questions or options.'); return }
+        const keyChanges = parsed.questions.filter((p, i) => p.correct !== keys[questions[i].id]).length
+        if (keyChanges && !confirm(`You're changing the answer key on ${keyChanges} question(s). Scores will recalculate; team feedback already shown can't be undone. Continue?`)) return
+        for (let i = 0; i < questions.length; i++) {
+          const p = parsed.questions[i]
+          await q(supabase.from('questions').update({ stem: p.stem, options: p.options }).eq('id', questions[i].id))
+          await q(supabase.from('answer_keys').upsert({ question_id: questions[i].id, correct: p.correct }))
+        }
+      } else {
+        if (questions.length) await q(supabase.from('questions').delete().eq('assessment_id', a.id))
+        const rows = await q(supabase.from('questions').insert(parsed.questions.map((p, i) => ({
+          assessment_id: a.id, position: i + 1, stem: p.stem, options: p.options,
+        }))).select())
+        await q(supabase.from('answer_keys').insert(rows.map((r) => ({ question_id: r.id, correct: parsed.questions[r.position - 1].correct }))))
+      }
+      setMsg('Saved.'); reload()
+    } catch (x) { setMsg(x.message) }
+  }
+
+  return (
+    <div className="card">
+      <h3>Questions</h3>
+      <p className="muted small">
+        Paste questions as text: a numbered stem, then lettered options. Mark the correct option with <code>*</code> or
+        add a line <code>Answer: C</code>. Questions can have 2–8 options; each is worth as many points as it has options.
+      </p>
+      <div className="editor">
+        <textarea rows={18} value={text} onChange={(e) => setText(e.target.value)} placeholder={SAMPLE} spellCheck />
+        <div className="preview-q">
+          {parsed.questions.length === 0 && <p className="muted">Preview appears here.</p>}
+          {parsed.questions.map((p, i) => (
+            <div key={i} className="pq">
+              <b>{i + 1}.</b> {p.stem}
+              <ol type="A">{p.options.map((o, j) => <li key={j} className={p.correct === j ? 'right' : ''}>{o}</li>)}</ol>
+            </div>
+          ))}
+        </div>
+      </div>
+      {parsed.errors.length > 0 && <ul className="error small">{parsed.errors.map((e) => <li key={e}>{e}</li>)}</ul>}
+      <div className="inline">
+        <button className="primary" onClick={save} disabled={!parsed.questions.length}>Save {parsed.questions.length} questions</button>
+        {msg && <span className={msg === 'Saved.' ? 'ok' : 'error'}>{msg}</span>}
+      </div>
+    </div>
+  )
+}
+
+const SAMPLE = `1. Which factor most directly limits throughput in a serial process?
+A. The average activity time
+*B. The bottleneck resource
+C. Total WIP
+D. Customer demand
+E. Batch size
+
+2. Little's Law relates which three quantities?
+A. Cost, quality and time
+B. Capacity, utilization and demand
+C. Inventory, flow rate and flow time
+D. Lead time, setup and batch size
+Answer: C`
+
+function IratProgress({ d }) {
+  const enrolled = d.roster.length
+  const done = new Set(d.subs.map((s) => s.email))
+  const missing = d.roster.filter((r) => !done.has(r.email))
+  return (
+    <div className="card">
+      <h3>iRAT: {done.size} of {enrolled} submitted</h3>
+      <div className="bar"><div style={{ width: `${enrolled ? (100 * done.size) / enrolled : 0}%` }} /></div>
+      {d.a.status === 'irat' && missing.length > 0 && missing.length <= 20 && (
+        <p className="muted small">Still working: {missing.map((m) => m.name).join(', ')}</p>
+      )}
+    </div>
+  )
+}
+
+/** Questions × teams grid, sorted so the most-missed questions come first. */
+function ReviewGrid({ d, reload }) {
+  const { a, questions, teams, grid, keys, irat } = d
+  const [sortMissed, setSortMissed] = useState(true)
+  const [open, setOpen] = useState(null)
+  const cell = (qid, tid) => grid.find((g) => g.question_id === qid && g.team_id === tid)
+  const stats = questions.map((x) => {
+    const cells = teams.map((t) => cell(x.id, t.id)).filter(Boolean)
+    const answered = cells.filter((c) => c.solved)
+    const missed = answered.filter((c) => (a.feedback === 'simultaneous' ? c.first_choice !== c.correct : c.tries > 1)).length
+    const rs = irat.filter((r) => r.question_id === x.id)
+    const iratPct = rs.length ? rs.reduce((s, r) => s + (r.allocation[keys[x.id]] || 0), 0) / (rs.length * x.options.length) : null
+    const teamPct = answered.length ? answered.reduce((s, c) => s + c.points, 0) / answered.reduce((s, c) => s + c.max_points, 0) : null
+    return { x, missed, answered: answered.length, iratPct, teamPct }
+  })
+  const rows = sortMissed ? [...stats].sort((p, r) => r.missed - p.missed || (p.teamPct ?? 1) - (r.teamPct ?? 1)) : stats
+  const finished = teams.filter((t) => questions.every((x) => cell(x.id, t.id)?.solved)).length
+  const pct = (v) => (v == null ? '—' : `${Math.round(v * 100)}%`)
+
+  return (
+    <div className="card">
+      <div className="inline">
+        <h3>{a.kind === 'rat' ? 'tRAT' : 'Team'} results — {finished} of {teams.length} teams finished</h3>
+        <span className="spacer" />
+        <label className="check small"><input type="checkbox" checked={sortMissed} onChange={(e) => setSortMissed(e.target.checked)} /> Most-missed first</label>
+      </div>
+      <div className="scroll-x">
+        <table className="tbl grid-tbl">
+          <thead><tr><th>Q</th><th>Key</th>{a.kind === 'rat' && <th title="Average share of iRAT points on the right answer">iRAT</th>}<th title="Team points earned / possible">Team</th><th>Missed by</th>
+            {teams.map((t) => <th key={t.id} className="small">{t.name}</th>)}</tr></thead>
+          <tbody>
+            {rows.map(({ x, missed, answered, iratPct, teamPct }) => (
+              <tr key={x.id} className={open === x.id ? 'sel' : ''} onClick={() => setOpen(open === x.id ? null : x.id)}>
+                <td><b>{x.position}</b></td>
+                <td>{keys[x.id] != null ? letter(keys[x.id]) : '?'}</td>
+                {a.kind === 'rat' && <td>{pct(iratPct)}</td>}
+                <td>{pct(teamPct)}</td>
+                <td>{missed ? <b className="warn-text">{missed}/{answered}</b> : <span className="muted">0/{answered}</span>}</td>
+                {teams.map((t) => {
+                  const c = cell(x.id, t.id)
+                  if (!c || (!c.solved && !c.tries)) return <td key={t.id} className="c-empty">·</td>
+                  const label = a.feedback === 'simultaneous' ? letter(c.first_choice) : `${c.points}`
+                  const cls = !c.solved ? 'c-work' : c.points === c.max_points ? 'c-full' : c.points > 0 ? 'c-part' : 'c-zero'
+                  return <td key={t.id} className={cls} title={`${c.tries} tries${c.burns ? ` · ${c.burns} burn` : ''}${c.appeal_status ? ` · appeal ${c.appeal_status}` : ''}`}>
+                    {label}{c.burns > 0 && '🔥'}{c.appeal_status === 'approved' && '✓'}
+                  </td>
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted small">Click a question to see how teams and individuals answered. Cells show team points ({a.feedback === 'simultaneous' ? 'locked letter' : 'options − misses'}); 🔥 = burning question.</p>
+      {open && <QuestionDetail d={d} question={questions.find((x) => x.id === open)} reload={reload} />}
+    </div>
+  )
+}
+
+function QuestionDetail({ d, question, reload }) {
+  const { teams, grid, keys, irat, a } = d
+  const k = keys[question.id]
+  const cells = grid.filter((g) => g.question_id === question.id)
+  const first = question.options.map((_, i) => cells.filter((c) => c.first_choice === i).length)
+  const rs = irat.filter((r) => r.question_id === question.id)
+  const pts = question.options.map((_, i) => rs.reduce((s, r) => s + (r.allocation[i] || 0), 0))
+  const totalPts = pts.reduce((s, v) => s + v, 0) || 1
+  const reset = async (tid) => {
+    if (!confirm('Erase this team\'s answers for this question so they can redo it?')) return
+    await rpc('reset_team_question', { p_question: question.id, p_team: tid }); reload()
+  }
+  return (
+    <div className="detail">
+      <p><b>{question.position}.</b> {question.stem}</p>
+      <table className="tbl small">
+        <thead><tr><th /><th>Option</th>{a.kind === 'rat' && <th>iRAT points</th>}<th>Teams' first choice</th></tr></thead>
+        <tbody>
+          {question.options.map((o, i) => (
+            <tr key={i} className={i === k ? 'right' : ''}>
+              <td><b>{letter(i)}</b></td><td>{o}</td>
+              {a.kind === 'rat' && <td><Bar v={pts[i] / totalPts} /> {Math.round((100 * pts[i]) / totalPts)}%</td>}
+              <td><Bar v={cells.length ? first[i] / cells.length : 0} /> {first[i]}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="chips">
+        {teams.map((t) => {
+          const c = cells.find((x) => x.team_id === t.id)
+          return c?.tries ? <span key={t.id} className="chip small">{t.name}: {c.tries} tr{c.tries === 1 ? 'y' : 'ies'}
+            <button className="link danger" onClick={() => reset(t.id)}>reset</button></span> : null
+        })}
+      </div>
+    </div>
+  )
+}
+
+const Bar = ({ v }) => <span className="minibar"><span style={{ width: `${Math.round(v * 100)}%` }} /></span>
+
+function AppealQueue({ d, reload }) {
+  const { appeals, teams, questions, keys } = d
+  const teamName = Object.fromEntries(teams.map((t) => [t.id, t.name]))
+  const qById = Object.fromEntries(questions.map((x) => [x.id, x]))
+  const list = appeals.filter((x) => x.status !== 'draft')
+    .sort((p, r) => (p.status === 'submitted' ? -1 : 1) - (r.status === 'submitted' ? -1 : 1) || qById[p.question_id].position - qById[r.question_id].position)
+  const [notes, setNotes] = useState({})
+  if (!list.length) return <div className="card"><h3>Appeals</h3><p className="muted">No appeals submitted yet.</p></div>
+  const act = async (x, status) => {
+    await rpc('review_appeal', { p_question: x.question_id, p_team: x.team_id, p_status: status, p_note: notes[x.question_id + x.team_id] ?? x.instructor_note ?? null })
+    reload()
+  }
+  return (
+    <div className="card">
+      <h3>Appeals ({list.filter((x) => x.status === 'submitted').length} waiting)</h3>
+      {list.map((x) => {
+        const qq = qById[x.question_id]
+        const g = d.grid.find((c) => c.question_id === x.question_id && c.team_id === x.team_id)
+        return (
+          <div key={x.question_id + x.team_id} className={`appeal-review s-${x.status}`}>
+            <div className="small muted">Q{qq.position} · {teamName[x.team_id]} · key {letter(keys[qq.id])} · team tried {(g?.tries ?? 0)}x · submitted by {x.updated_by}</div>
+            <div className="small"><i>{qq.stem}</i></div>
+            <p>{x.body}</p>
+            <div className="inline">
+              <input placeholder="Note to team (optional)" defaultValue={x.instructor_note || ''}
+                onChange={(e) => setNotes({ ...notes, [x.question_id + x.team_id]: e.target.value })} />
+              <button className={x.status === 'approved' ? 'on' : ''} onClick={() => act(x, 'approved')}>Approve</button>
+              <button className={x.status === 'denied' ? 'on' : ''} onClick={() => act(x, 'denied')}>Deny</button>
+              {x.status !== 'submitted' && <button className="link" onClick={() => act(x, 'submitted')}>undo</button>}
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function Scores({ d }) {
+  const { a } = d
+  const [rows] = useLoad(() => rpc('assessment_scores', { p_assessment: a.id }), [a.id, d.grid, d.subs.length, d.appeals])
+  if (!rows) return null
+  const isRat = a.kind === 'rat'
+  const exportCsv = () => downloadCsv(`${a.title} scores.csv`, [
+    ['Name', 'Email', 'Team', ...(isRat ? ['iRAT', 'iRAT max', 'tRAT', 'tRAT max', 'Total', 'Total max'] : ['Team score', 'Max'])],
+    ...rows.map((r) => [r.name, r.email, r.team_name || '',
+      ...(isRat ? [r.irat, r.irat_max, r.team_score ?? 0, r.team_max, (r.irat || 0) + (r.team_score || 0), (r.irat_max || 0) + (r.team_max || 0)] : [r.team_score ?? 0, r.team_max])]),
+  ])
+  return (
+    <details className="card">
+      <summary>Student scores <button className="link" onClick={(e) => { e.preventDefault(); exportCsv() }}>Download CSV</button></summary>
+      <table className="tbl small">
+        <thead><tr><th>Name</th><th>Team</th>{isRat && <th>iRAT</th>}<th>{isRat ? 'tRAT' : 'Team'}</th></tr></thead>
+        <tbody>{rows.map((r) => (
+          <tr key={r.email}><td>{r.name}</td><td>{r.team_name}</td>
+            {isRat && <td>{r.irat_submitted ? `${r.irat}/${r.irat_max}` : <span className="muted">not submitted</span>}</td>}
+            <td>{r.team_score ?? 0}/{r.team_max}</td></tr>
+        ))}</tbody>
+      </table>
+    </details>
+  )
+}
