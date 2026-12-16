@@ -23,17 +23,13 @@ export function AuthProvider({ children }) {
       .catch((e) => setProfile({ email: session.user.email, name, error: e.message }))
   }, [session])
 
-  const signInMicrosoft = () =>
-    supabase.auth.signInWithOAuth({
-      provider: 'azure',
-      options: { scopes: 'email openid profile', redirectTo: window.location.origin + window.location.pathname },
-    })
-  const signInEmail = (email) =>
+  const sendCode = (email) =>
     supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: window.location.origin + window.location.pathname } })
+  const verifyCode = (email, token) => supabase.auth.verifyOtp({ email, token, type: 'email' })
   const signOut = () => supabase.auth.signOut()
 
   return (
-    <AuthCtx.Provider value={{ session, profile, email: profile?.email, signInMicrosoft, signInEmail, signOut }}>
+    <AuthCtx.Provider value={{ session, profile, email: profile?.email, sendCode, verifyCode, signOut }}>
       {children}
     </AuthCtx.Provider>
   )

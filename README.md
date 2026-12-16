@@ -58,35 +58,34 @@ lists anyone who signed in but isn't on the roster, so you can spot mismatches s
    ```
 4. In **Project Settings → API**, copy the Project URL and the `anon` public key.
 
-### 2. Microsoft sign-in
-1. Go to portal.azure.com → **Microsoft Entra ID → App registrations → New registration**.
-   - Supported account types: **Accounts in any organizational directory (multitenant)**.
-   - Redirect URI (Web): `https://<your-project-ref>.supabase.co/auth/v1/callback`
-2. Copy the **Application (client) ID**. Under **Certificates & secrets**, create a client secret and copy its **Value**.
-   Note the expiry date so you can renew it before it lapses.
-3. Under **Manifest**, set `optionalClaims` → `idToken`: `email` and `xms_edov`; `accessToken`: `xms_edov`.
-4. In Supabase, go to **Authentication → Providers → Azure**, turn it on, and paste the client ID and secret.
-   Leave the tenant URL empty (`common`).
-5. In Supabase **Authentication → URL Configuration**, set the Site URL to your published site, and add it plus
+### 2. Email sign-in (code + link)
+Students type their email, receive a one-time code, and type it in. The email also has a link, which works if they
+open it in the same browser. The code is the reliable option on lab computers or when the email is read on a phone.
+
+1. **Connect an email sender.** Supabase's built-in email is only for testing and is heavily rate-limited, so 40
+   students signing in at 9:00 would hit the limit. Create a free account with an SMTP service (Resend, Brevo or
+   Postmark), verify a sending domain such as `bbfarm.org`, and enter its SMTP details under
+   **Authentication → Emails → SMTP Settings**. Then raise the email rate limit under **Authentication → Rate Limits**.
+2. **Put the code in the email.** Under **Authentication → Emails → Templates → Magic Link**, replace the body with:
+   ```html
+   <h2>Your TBL Studio sign-in code</h2>
+   <p style="font-size:28px;letter-spacing:6px"><b>{{ .Token }}</b></p>
+   <p>Or <a href="{{ .ConfirmationURL }}">click here to sign in</a> on the device where you requested it.</p>
+   ```
+3. Under **Authentication → URL Configuration**, set the Site URL to your published site, and add it plus
    `http://localhost:5173` to the Redirect URLs.
 
-> **Possible blocker:** some universities require IT admin approval before staff or students can sign in to an outside
-> app. If students see "Need admin approval", send BYU-Idaho IT the app's client ID and ask them to grant consent. Until
-> then, use the email-link fallback below.
+Tell students to use the email that's on your roster (their school email). If someone signs in with a different
+address, the Roster tab shows them under "Signed in but not on this roster".
 
-### 3. Email-link fallback (optional, recommended)
-The sign-in page also has **Email me a sign-in link**. Supabase's built-in email service is heavily rate-limited, so
-connect a free SMTP sender (for example Resend or Brevo) under **Authentication → Emails → SMTP Settings** before
-relying on it for a whole class. To hide the option, set `VITE_ENABLE_EMAIL_LINK=false`.
-
-### 4. Run locally
+### 3. Run locally
 ```bash
 npm install
 cp .env.example .env.local      # paste your URL + anon key
 npm run dev                     # http://localhost:5173
 ```
 
-### 5. Publish (GitHub Pages)
+### 4. Publish (GitHub Pages)
 1. Push this folder to a new GitHub repo.
 2. In the repo, go to **Settings → Pages → Source: GitHub Actions**.
 3. Under **Settings → Secrets → Actions**, add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.

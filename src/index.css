@@ -163,3 +163,5 @@ details.card summary { cursor: pointer; font-weight: 600; }
   .list-item { grid-template-columns: 1fr auto; } .list-item .muted { display: none; }
   .sticky-foot { margin: 0 -.7rem; }
 }
+.code-input { font-size: 1.6rem; letter-spacing: .4em; text-align: center; font-family: ui-monospace, Consolas, monospace; }
+.signin form { margin-top: .5rem; }

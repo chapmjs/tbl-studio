@@ -82,7 +82,8 @@ export const supabase = {
   channel: chan, removeChannel: () => {},
   rpc: async () => ({ data: null, error: null }),
   auth: {
-    getSession: async () => ({ data: { session: { user: { email, user_metadata: {} } } } }),
+    getSession: async () => ({ data: { session: localStorage.getItem('mockSignedOut') ? null : { user: { email, user_metadata: {} } } } }),
+    signInWithOtp: async () => ({ error: null }), verifyOtp: async () => ({ error: { message: 'bad' } }),
     onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
     signOut: async () => {},
   },

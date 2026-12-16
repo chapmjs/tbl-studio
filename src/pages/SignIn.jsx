@@ -1,47 +1,58 @@
 import { useState } from 'react'
 import { useAuth } from '../lib/auth'
 
+/**
+ * Email sign-in. Students type their school email, get an email with a one-time
+ * code (and a link), and type the code here. The code works even when the email
+ * is opened on a different device, e.g. a phone, which a link alone does not.
+ */
 export default function SignIn() {
-  const { signInMicrosoft, signInEmail } = useAuth()
+  const { sendCode, verifyCode } = useAuth()
   const [email, setEmail] = useState('')
-  const [sent, setSent] = useState(false)
+  const [code, setCode] = useState('')
+  const [step, setStep] = useState('email')
   const [err, setErr] = useState(null)
-  const emailEnabled = import.meta.env.VITE_ENABLE_EMAIL_LINK !== 'false'
+  const [busy, setBusy] = useState(false)
+
+  const send = async (e) => {
+    e?.preventDefault(); setErr(null); setBusy(true)
+    const { error } = await sendCode(email.trim().toLowerCase())
+    setBusy(false)
+    if (error) setErr(/rate|seconds/i.test(error.message) ? 'Please wait a minute before asking for another code.' : error.message)
+    else setStep('code')
+  }
+  const verify = async (e) => {
+    e.preventDefault(); setErr(null); setBusy(true)
+    const { error } = await verifyCode(email.trim().toLowerCase(), code.trim())
+    setBusy(false)
+    if (error) setErr('That code didn\'t work. Check it, or send a new one.')
+  }
 
   return (
     <div className="center">
       <div className="card narrow signin">
         <h1>TBL Studio</h1>
-        <p className="muted">Readiness assurance, team activities and peer evaluation.</p>
-        <button className="primary big" onClick={() => signInMicrosoft().catch((e) => setErr(e.message))}>
-          <MsLogo /> Sign in with your university Microsoft account
-        </button>
-        {emailEnabled && (
-          <>
-            <div className="or"><span>or</span></div>
-            {sent ? (
-              <p>Check <b>{email}</b> for a sign-in link.</p>
-            ) : (
-              <form onSubmit={async (e) => {
-                e.preventDefault(); setErr(null)
-                const { error } = await signInEmail(email.trim().toLowerCase())
-                if (error) setErr(error.message); else setSent(true)
-              }}>
-                <input type="email" required placeholder="you@byui.edu" value={email} onChange={(e) => setEmail(e.target.value)} />
-                <button type="submit">Email me a sign-in link</button>
-              </form>
-            )}
-          </>
+        {step === 'email' ? (
+          <form onSubmit={send}>
+            <p className="muted">Sign in with your school email. We'll email you a sign-in code.</p>
+            <input type="email" required autoFocus placeholder="you@byui.edu" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <button className="primary big" disabled={busy}>{busy ? 'Sending…' : 'Email me a code'}</button>
+          </form>
+        ) : (
+          <form onSubmit={verify}>
+            <p>We sent a code to <b>{email}</b>. Enter it below, or click the link in the email on this device.</p>
+            <input inputMode="numeric" autoComplete="one-time-code" autoFocus required placeholder="123456"
+              className="code-input" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 10))} />
+            <button className="primary big" disabled={busy || code.length < 6}>{busy ? 'Checking…' : 'Sign in'}</button>
+            <div className="inline small">
+              <button type="button" className="link" onClick={send} disabled={busy}>Send a new code</button>
+              <button type="button" className="link" onClick={() => { setStep('email'); setCode(''); setErr(null) }}>Use a different email</button>
+            </div>
+            <p className="muted small">No email after a minute? Check your junk folder.</p>
+          </form>
         )}
         {err && <p className="error">{err}</p>}
       </div>
     </div>
   )
 }
-
-const MsLogo = () => (
-  <svg width="16" height="16" viewBox="0 0 21 21" aria-hidden="true" style={{ marginRight: 8, verticalAlign: '-2px' }}>
-    <rect x="1" y="1" width="9" height="9" fill="#f25022" /><rect x="11" y="1" width="9" height="9" fill="#7fba00" />
-    <rect x="1" y="11" width="9" height="9" fill="#00a4ef" /><rect x="11" y="11" width="9" height="9" fill="#ffb900" />
-  </svg>
-)
