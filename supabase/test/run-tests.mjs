@@ -70,8 +70,19 @@ await expectError(S[0], `select submit_irat($1,$2)`, [rat, { [q1]: [0, 0, 5, 0, 
 await expectError(S[0], `select set_pick($1,2)`, [q1], /not open/, 'team picks blocked during iRAT');
 
 console.log('tRAT');
+ok((await as(S[0], `select * from team_irat_spread($1)`, [rat])).rows.length === 0, 'iRAT spread hidden while iRAT is open');
 await as(I, `update assessments set status='trat' where id=$1`, [rat]);
+{
+  const sp = (await as(S[0], `select * from team_irat_spread($1) where question_id=$2`, [rat, q1])).rows;
+  const c = sp.find((r) => r.option_index === 2);
+  ok(c.points === 8 && c.total === 10, 'team iRAT spread: 8 of 10 points on C for team 1');
+  const sp2 = (await as(S[2], `select * from team_irat_spread($1) where question_id=$2`, [rat, q1])).rows;
+  ok(sp2.find((r) => r.option_index === 0).points === 5 && sp2[0].total === 5, 'team 2 sees only its own spread');
+}
 await expectError(S[3], `select submit_irat($1,$2)`, [rat, { [q1]: [0, 0, 5, 0, 0], [q2]: [4, 0, 0, 0] }], /not open/, 'iRAT closed once tRAT opens');
+await expectError(S[0], `select set_pick($1,0)`, [q2], /earlier questions/, 'cannot pick on Q2 before Q1 is solved');
+await expectError(S[0], `select confirm_team_choice($1,0)`, [q2], /earlier questions/, 'cannot answer Q2 before Q1 is solved');
+ok((await as(I, `select * from team_progress where question_id=$1`, [q2])).rows.length === 0, 'blocked attempt left no trace');
 await as(S[0], `select set_pick($1,1)`, [q1]);
 ok((await as(S[1], `select * from team_picks`)).rows.length === 1, 'teammate sees pick');
 ok((await as(S[2], `select * from team_picks`)).rows.length === 0, 'other team cannot see pick');

@@ -3,7 +3,6 @@ import { rpc } from '../lib/supabase'
 import { letter } from '../lib/format'
 import Notepad from './Notepad'
 
-const initials = (name) => name.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase()
 
 /**
  * One team question (tRAT or application exercise).
@@ -13,7 +12,8 @@ const initials = (name) => name.split(/\s+/).map((w) => w[0]).slice(0, 2).join('
  * the answer until the instructor reveals it.
  */
 export default function TeamQuestion({ question, assessment, team, data, me, present, showNotepad }) {
-  const { members, picks, progress, attempts, burns, keys } = data
+  const { members, picks, progress, attempts, burns, keys, spread } = data
+  const sp = spread?.[question.id]
   const n = question.options.length
   const prog = progress[question.id] || { tried: [], solved: false }
   const tried = prog.tried || []
@@ -25,8 +25,6 @@ export default function TeamQuestion({ question, assessment, team, data, me, pre
   const revealedKey = keys[question.id]
   const done = prog.solved
   const current = picks.filter((p) => p.question_id === question.id && p.round === round)
-  const byChoice = {}
-  current.forEach((p) => { (byChoice[p.choice] ||= []).push(p) })
   const myPick = current.find((p) => p.email === me)?.choice
   const nameOf = Object.fromEntries(members.map((m) => [m.email, m.name]))
   const here = members.filter((m) => present.includes(m.email))
@@ -83,11 +81,14 @@ export default function TeamQuestion({ question, assessment, team, data, me, pre
           return (
             <button key={i} className={cls} disabled={done || isWrong} onClick={() => pick(i)}>
               <b>{letter(i)}.</b> <span className="opt-body">{o}</span>
-              <span className="who">
-                {(byChoice[i] || []).map((p) => (
-                  <span key={p.email} className={`ini ${p.email === me ? 'me' : ''}`} title={nameOf[p.email]}>{initials(nameOf[p.email] || p.email)}</span>
-                ))}
-              </span>
+              {sp?.total > 0 && (() => {
+                const pct = Math.round((100 * (sp.pts[i] || 0)) / sp.total)
+                return (
+                  <span className="irat-pct" title="Share of your team's iRAT points on this option">
+                    <span className="minibar"><span style={{ width: `${pct}%` }} /></span>{pct}%
+                  </span>
+                )
+              })()}
               {isWrong && <span className="mark">✗</span>}
               {isRight && <span className="mark">✓</span>}
             </button>

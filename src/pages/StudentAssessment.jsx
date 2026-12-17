@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { supabase, q, rpc } from '../lib/supabase'
 import { useLive, useLoad, useTeamChannel } from '../lib/hooks'
@@ -68,8 +68,11 @@ function useTeamData(a, questions, team, active = true) {
       q(supabase.from('appeals').select('*').eq('team_id', team.id).in('question_id', ids)),
       q(supabase.from('answer_keys').select('*').in('question_id', ids)),
     ])
+    const spreadRows = a.kind === 'rat' ? await rpc('team_irat_spread', { p_assessment: a.id }).catch(() => []) : []
+    const spread = {}
+    for (const r of spreadRows || []) (spread[r.question_id] ||= { total: r.total, pts: {} }).pts[r.option_index] = r.points
     return {
-      members, picks, attempts, burns, appeals,
+      members, picks, attempts, burns, appeals, spread,
       progress: Object.fromEntries(progress.map((p) => [p.question_id, p])),
       keys: Object.fromEntries(keys.map((k) => [k.question_id, k.correct])),
     }
@@ -85,10 +88,34 @@ function TeamRunner({ a, questions, team, email }) {
   const [idx, setIdx] = useState(0)
   const [showAll, setShowAll] = useState(false)
   const [notes, setNotes] = useState(a.kind === 'ae')
+  const inOrder = a.kind === 'rat'   // tRAT: answer each question correctly before moving on
+  const firstOpen = data ? questions.findIndex((x) => !data.progress[x.id]?.solved) : -1
+  const unlockedUpTo = !inOrder ? questions.length - 1 : firstOpen === -1 ? questions.length - 1 : firstOpen
+
+  // Land on the team's current question when the page opens.
+  const placed = useRef(false)
+  useEffect(() => {
+    if (data && !placed.current) { placed.current = true; if (inOrder && firstOpen > 0) setIdx(firstOpen) }
+  }, [data, firstOpen, inOrder])
+
+  // When the current question is solved (by anyone on the team), move on after a moment.
+  const cur = questions[idx]
+  const curSolved = Boolean(cur && data?.progress[cur.id]?.solved)
+  const last = useRef({ id: cur?.id, solved: curSolved })
+  useEffect(() => {
+    const prev = last.current
+    last.current = { id: cur?.id, solved: curSolved }
+    // Only advance when THIS question just flipped from unsolved to solved — not when navigating back.
+    if (inOrder && prev.id === cur?.id && !prev.solved && curSolved && idx < questions.length - 1) {
+      const t = setTimeout(() => setIdx((i) => (i === idx ? i + 1 : i)), 1800)
+      return () => clearTimeout(t)
+    }
+  }, [cur?.id, curSolved, idx, inOrder, questions.length])
+
   if (!data) return <p className="muted">Loading team…</p>
   const doneCount = questions.filter((x) => data.progress[x.id]?.solved).length
   const allDone = doneCount === questions.length
-  const shown = showAll ? questions : [questions[idx]].filter(Boolean)
+  const shown = showAll && !inOrder ? questions : [questions[idx]].filter(Boolean)
 
   return (
     <div>
@@ -108,21 +135,25 @@ function TeamRunner({ a, questions, team, email }) {
         {questions.map((x, i) => {
           const p = data.progress[x.id]
           const missed = data.attempts.some((t) => t.question_id === x.id && t.correct === false)
+          const locked = i > unlockedUpTo
           return (
-            <button key={x.id} className={`qdot ${i === idx && !showAll ? 'cur' : ''} ${p?.solved ? (missed ? 'missed' : 'done') : p?.tried?.length ? 'missed' : ''}`}
-              onClick={() => { setShowAll(false); setIdx(i) }}>{x.position}</button>
+            <button key={x.id} disabled={locked} title={locked ? 'Answer the earlier questions first' : ''}
+              className={`qdot ${i === idx && !showAll ? 'cur' : ''} ${p?.solved ? (missed ? 'missed' : 'done') : p?.tried?.length ? 'missed' : ''}`}
+              onClick={() => { setShowAll(false); setIdx(i) }}>{locked ? '🔒' : x.position}</button>
           )
         })}
-        <button className="link small" onClick={() => setShowAll(!showAll)}>{showAll ? 'One at a time' : 'Show all'}</button>
+        {!inOrder && <button className="link small" onClick={() => setShowAll(!showAll)}>{showAll ? 'One at a time' : 'Show all'}</button>}
         <label className="check small"><input type="checkbox" checked={notes} onChange={(e) => setNotes(e.target.checked)} /> Notepad</label>
       </div>
       {shown.map((x) => (
         <TeamQuestion key={x.id} question={x} assessment={a} team={team} data={data} me={email} present={present} showNotepad={notes} />
       ))}
-      {!showAll && (
+      {!(showAll && !inOrder) && (
         <div className="inline">
           <button disabled={idx === 0} onClick={() => setIdx(idx - 1)}>← Previous</button>
-          <button disabled={idx >= questions.length - 1} onClick={() => setIdx(idx + 1)}>Next →</button>
+          <button className={curSolved ? 'primary' : ''} disabled={idx >= questions.length - 1 || idx + 1 > unlockedUpTo}
+            onClick={() => setIdx(idx + 1)}>Next →</button>
+          {inOrder && !curSolved && <span className="muted small">Answer this question correctly to unlock the next one.</span>}
         </div>
       )}
       {a.kind === 'rat' && (allDone
