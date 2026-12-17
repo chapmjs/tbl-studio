@@ -88,10 +88,12 @@ function TeamRunner({ a, questions, team, email }) {
   const [idx, setIdx] = useState(0)
   const [showAll, setShowAll] = useState(false)
   const [notes, setNotes] = useState(a.kind === 'ae')
+  const [view, setView] = useState('questions')   // 'questions' | 'wrapup'
   const inOrder = a.kind === 'rat'   // tRAT: answer each question correctly before moving on
   const firstOpen = data ? questions.findIndex((x) => !data.progress[x.id]?.solved) : -1
   const unlockedUpTo = !inOrder ? questions.length - 1 : firstOpen === -1 ? questions.length - 1 : firstOpen
 
+  const wrapShown = useRef(false)
   // Land on the team's current question when the page opens.
   const placed = useRef(false)
   useEffect(() => {
@@ -112,9 +114,27 @@ function TeamRunner({ a, questions, team, email }) {
     }
   }, [cur?.id, curSolved, idx, inOrder, questions.length])
 
+  // When the whole team is done, move everyone to the wrap-up (appeals + peer evaluation) automatically.
+  const allSolved = Boolean(data) && questions.every((x) => data.progress[x.id]?.solved)
+  const sawUnfinished = useRef(false)
+  useEffect(() => {
+    if (!data) return
+    if (!allSolved) { sawUnfinished.current = true; return }
+    if (wrapShown.current) return
+    wrapShown.current = true
+    // Finished just now → pause so the team sees the last answer; already finished on arrival → go straight there.
+    const t = setTimeout(() => { setView('wrapup'); window.scrollTo({ top: 0, behavior: 'smooth' }) }, sawUnfinished.current ? 2200 : 0)
+    return () => clearTimeout(t)
+  }, [data, allSolved])
+
   if (!data) return <p className="muted">Loading team…</p>
+  return <TeamRunnerBody {...{ a, questions, team, email, data, present, idx, setIdx, showAll, setShowAll, notes, setNotes, view, setView, inOrder, unlockedUpTo, curSolved }} />
+}
+
+function TeamRunnerBody({ a, questions, team, email, data, present, idx, setIdx, showAll, setShowAll, notes, setNotes, view, setView, inOrder, unlockedUpTo, curSolved }) {
   const doneCount = questions.filter((x) => data.progress[x.id]?.solved).length
   const allDone = doneCount === questions.length
+  if (view === 'wrapup') return <WrapUp a={a} questions={questions} team={team} data={data} email={email} onBack={() => setView('questions')} />
   const shown = showAll && !inOrder ? questions : [questions[idx]].filter(Boolean)
 
   return (
@@ -156,11 +176,41 @@ function TeamRunner({ a, questions, team, email }) {
           {inOrder && !curSolved && <span className="muted small">Answer this question correctly to unlock the next one.</span>}
         </div>
       )}
-      {a.kind === 'rat' && (allDone
-        ? <Appeals questions={questions} data={data} />
-        : data.burns.length > 0 && <p className="muted small">Appeal write-ups open when your team finishes every question.</p>)}
-      {allDone && a.kind === 'rat' && !data.burns.length && <div className="card center-text"><h2>Done ✓</h2><p className="muted">Your team finished the tRAT.</p></div>}
-      {allDone && <PeerEval assessment={a} members={data.members} email={email} />}
+      {allDone && (
+        <div className="card center-text">
+          <button className="primary big" onClick={() => { setView('wrapup'); window.scrollTo({ top: 0 }) }}>
+            Continue to {a.kind === 'rat' && data.burns.length ? 'appeals and ' : ''}peer evaluation →
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Shown automatically when the team finishes: score, appeals (tRAT), then peer evaluation. */
+function WrapUp({ a, questions, team, data, email, onBack }) {
+  const sim = a.feedback === 'simultaneous'
+  let pts = 0, max = 0
+  for (const x of questions) {
+    const n = x.options.length; max += n
+    const wrong = data.attempts.filter((t) => t.question_id === x.id && t.correct === false).length
+    if (data.progress[x.id]?.solved) pts += Math.max(n - wrong, 0)
+  }
+  const missed = questions.filter((x) => data.attempts.some((t) => t.question_id === x.id && t.correct === false))
+  const hasAppeals = a.kind === 'rat' && data.burns.length > 0
+  return (
+    <div>
+      <div className="card center-text wrap-head">
+        <h2>{team.name} finished! 🎉</h2>
+        {sim
+          ? <p className="muted">Your answers are locked in. Your instructor will reveal them.</p>
+          : <p><span className="big-score">{pts}</span><span className="muted"> / {max} points</span>
+              {missed.length > 0 && <span className="muted small"> · missed on the first try: {missed.map((x) => x.position).join(', ')}</span>}</p>}
+        <button className="link small" onClick={onBack}>← Review the questions</button>
+      </div>
+      {hasAppeals && <><div className="step-label">Step 1 · Team appeals</div><Appeals questions={questions} data={data} /></>}
+      {a.peer_eval && <div className="step-label">{hasAppeals ? 'Step 2 · ' : ''}Peer evaluation (just you)</div>}
+      <PeerEval assessment={a} members={data.members} email={email} />
     </div>
   )
 }

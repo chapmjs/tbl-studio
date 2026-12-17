@@ -187,3 +187,9 @@ details.archived summary { cursor: pointer; } details.card.archived .list-item {
 .alloc-select { width: 4.2rem; font-size: 1.1rem; font-weight: 700; text-align: center; padding: .4rem .3rem; flex-shrink: 0; } .alloc-row.has .alloc-select { border-color: var(--accent); background: var(--accent-soft); }
 .pts.over { color: var(--bad); font-weight: 600; } .question.over { border-color: #efb9b2; }
 .irat-pct { display: inline-flex; align-items: center; gap: .4rem; font-size: .85rem; font-weight: 600; color: var(--muted); min-width: 7.5rem; justify-content: flex-end; } .irat-pct .minibar { width: 60px; }
+.key-check { background: var(--good-soft); border-radius: 8px; padding: .6rem .8rem; margin: .6rem 0; font-size: .92rem; } .key-check.warn { background: var(--warn-soft); } .tag-long { margin-left: .4rem; font-size: .72rem; background: var(--warn-soft); color: var(--warn); border-radius: 99px; padding: 0 .45rem; }
+.big-score { font-size: 2.2rem; font-weight: 700; }
+.wrap-head h2 { margin: .2rem 0 .3rem; }
+.step-label { font-size: .8rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--accent); margin: 1.2rem 0 .4rem; }
+.peer-label { min-width: 270px; }
+.scale-legend { max-width: 250px; margin-left: calc(270px + 1rem); }

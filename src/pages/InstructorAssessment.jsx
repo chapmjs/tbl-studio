@@ -2,7 +2,7 @@ import { Fragment, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { supabase, q, rpc } from '../lib/supabase'
 import { useLive, useLoad } from '../lib/hooks'
-import { letter, parseQuestions, questionsToText, downloadCsv } from '../lib/format'
+import { letter, parseQuestions, questionsToText, downloadCsv, keyCheck } from '../lib/format'
 import { STATUS_LABEL } from './Course'
 
 export default function InstructorAssessment() {
@@ -187,6 +187,7 @@ function QuestionEditor({ d, reload }) {
   const [text, setText] = useState(() => questionsToText(questions, keys))
   const [msg, setMsg] = useState(null)
   const parsed = useMemo(() => parseQuestions(text), [text])
+  const check = useMemo(() => keyCheck(parsed.questions), [parsed])
   const hasWork = d.grid.some((g) => g.tries > 0) || d.subs.length > 0
   const sameShape = parsed.questions.length === questions.length && parsed.questions.every((p, i) => p.options.length === questions[i].options.length)
 
@@ -228,15 +229,37 @@ function QuestionEditor({ d, reload }) {
           {parsed.questions.map((p, i) => (
             <div key={i} className="pq">
               <b>{i + 1}.</b> {p.stem}
+              {check.longestSet.has(p) && <span className="tag-long" title="The correct answer is the longest option">longest</span>}
               <ol type="A">{p.options.map((o, j) => <li key={j} className={p.correct === j ? 'right' : ''}>{o}</li>)}</ol>
             </div>
           ))}
         </div>
       </div>
+      {check.n >= 3 && <KeyCheck check={check} />}
       {parsed.errors.length > 0 && <ul className="error small">{parsed.errors.map((e) => <li key={e}>{e}</li>)}</ul>}
       <div className="inline">
         <button className="primary" onClick={save} disabled={!parsed.questions.length}>Save {parsed.questions.length} questions</button>
         {msg && <span className={msg === 'Saved.' ? 'ok' : 'error'}>{msg}</span>}
+      </div>
+    </div>
+  )
+}
+
+function KeyCheck({ check }) {
+  const share = check.longest / check.n
+  const high = share >= Math.max(0.4, check.chance * 2)
+  const letters = Object.entries(check.letters).sort()
+  const maxLetter = Math.max(...letters.map(([, c]) => c))
+  return (
+    <div className={`key-check ${high ? 'warn' : ''}`}>
+      <b>Answer-key check:</b>{' '}
+      the correct answer is the longest option in <b>{check.longest} of {check.n}</b> questions
+      ({Math.round(share * 100)}%; by chance you'd expect about {Math.round(check.chance * 100)}%).
+      {high
+        ? ' Test-wise students may notice — consider lengthening some wrong options or trimming the right ones (tagged "longest" in the preview).'
+        : ' Looks fine.'}
+      <div className="small" style={{ marginTop: '.3rem' }}>
+        Correct letters: {letters.map(([l, c]) => <span key={l} className={c === maxLetter && c > check.n / 2 ? 'warn-text' : ''}>{l} {c} · </span>)}
       </div>
     </div>
   )

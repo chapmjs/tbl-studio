@@ -22,8 +22,12 @@ export default function PeerEval({ assessment, members, email }) {
   const [msg, setMsg] = useState(null)
   const [busy, setBusy] = useState(false)
 
-  if (!assessment.peer_eval || mates.length === 0 || !state) return null
-  if (err) return <p className="error">{err}</p>
+  if (!assessment.peer_eval) return null
+  if (err) return <div className="card"><h2>Peer evaluation</h2><p className="error">Couldn't load the peer evaluation: {err}</p></div>
+  if (!state) return null
+  if (mates.length === 0) return (
+    <div className="card"><h2>Peer evaluation</h2><p className="muted">You're the only one on your team, so there's no one to rate.</p></div>
+  )
   if (state.done) return <div className="card center-text"><b>Peer evaluation submitted ✓</b> <span className="muted small">Thanks — your ratings are private to your instructor.</span></div>
   if (!state.open) return null
 

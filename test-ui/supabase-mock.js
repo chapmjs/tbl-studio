@@ -36,8 +36,8 @@ const db = {
   ],
   team_progress: [
     { question_id: 'q1', team_id: 't1', tried: [1, 2], solved: true },
-    { question_id: 'q2', team_id: 't1', tried: [2], solved: false },
-  ],
+    { question_id: 'q2', team_id: 't1', tried: [2, 1], solved: !!localStorage.getItem('mockAllDone') },
+  ].concat(localStorage.getItem('mockAllDone') ? [{ question_id: 'q3', team_id: 't1', tried: [2], solved: true }] : []),
   team_attempts: [
     { id: 1, question_id: 'q1', team_id: 't1', choice: 1, correct: false },
     { id: 2, question_id: 'q1', team_id: 't1', choice: 2, correct: true },

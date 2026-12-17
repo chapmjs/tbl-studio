@@ -100,3 +100,22 @@ export const toB64 = (u8) => {
   return btoa(s)
 }
 export const fromB64 = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+
+/**
+ * Look for answer-key giveaways: is the correct option usually the longest one,
+ * and are correct answers spread evenly across letters?
+ */
+export function keyCheck(questions) {
+  const withKey = questions.filter((qq) => qq.correct != null && qq.correct < qq.options.length)
+  const isLongest = (qq) => {
+    const lens = qq.options.map((o) => o.trim().length)
+    const max = Math.max(...lens)
+    return lens[qq.correct] === max && lens.filter((l) => l === max).length === 1
+  }
+  const longest = withKey.filter(isLongest)
+  const letters = {}
+  withKey.forEach((qq) => { letters[letter(qq.correct)] = (letters[letter(qq.correct)] || 0) + 1 })
+  // Chance that the right answer is the single longest option, if lengths were unrelated to correctness.
+  const chance = withKey.length ? withKey.reduce((s, qq) => s + 1 / qq.options.length, 0) / withKey.length : 0
+  return { n: withKey.length, longest: longest.length, longestSet: new Set(longest), chance, letters }
+}
