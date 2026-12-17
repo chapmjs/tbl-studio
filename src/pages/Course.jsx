@@ -222,22 +222,47 @@ function DeleteCourse({ course }) {
 }
 
 function Instructors({ course }) {
-  const [list, err, reload] = useLoad(() => q(supabase.from('course_instructors').select('*').eq('course_id', course.id)), [course.id])
+  const { email: me } = useAuth()
+  const nav = useNavigate()
+  const [list, err, reload] = useLoad(() => q(supabase.from('course_instructors').select('*').eq('course_id', course.id).order('email')), [course.id])
   const [email, setEmail] = useState('')
-  const [msg, setMsg] = useState(err)
+  const [msg, setMsg] = useState(null)
+  const remove = async (who) => {
+    setMsg(null)
+    if (list.length <= 1) { setMsg('A course needs at least one instructor. Add someone else before removing this one.'); return }
+    const self = who === me
+    if (!confirm(self
+      ? 'Remove yourself as an instructor? You will lose access to this course unless another instructor adds you back.'
+      : `Remove ${who} as an instructor? They will no longer be able to see or run this course.`)) return
+    try {
+      const rows = await q(supabase.from('course_instructors').delete().eq('course_id', course.id).eq('email', who).select('email'))
+      if (!rows.length) throw new Error('Not removed.')
+      if (self) nav('/'); else reload()
+    } catch (x) { setMsg(x.message) }
+  }
   return (
     <div className="card">
-      <p className="muted small">Co-instructors and TAs listed here can run activities and review appeals.</p>
-      <ul>{list?.map((i) => <li key={i.email}>{i.email}</li>)}</ul>
+      <h3>Instructors</h3>
+      <p className="muted small">Co-instructors and TAs listed here can run activities, see all student work and review appeals.</p>
+      <table className="tbl small"><tbody>
+        {list?.map((i) => (
+          <tr key={i.email}>
+            <td>{i.email}{i.email === me && <span className="muted"> (you)</span>}</td>
+            <td style={{ textAlign: 'right' }}>
+              <button className="link danger" disabled={list.length <= 1} onClick={() => remove(i.email)}>remove</button>
+            </td>
+          </tr>
+        ))}
+      </tbody></table>
       <form className="inline" onSubmit={async (e) => {
-        e.preventDefault()
+        e.preventDefault(); setMsg(null)
         try { await q(supabase.from('course_instructors').insert({ course_id: course.id, email: email.trim().toLowerCase() })); setEmail(''); reload() }
-        catch (x) { setMsg(x.message) }
+        catch (x) { setMsg(/duplicate/.test(x.message) ? 'That person is already an instructor.' : x.message) }
       }}>
         <input type="email" placeholder="colleague@byui.edu" value={email} onChange={(e) => setEmail(e.target.value)} required />
-        <button>Add</button>
+        <button>Add instructor</button>
       </form>
-      {msg && <p className="error">{msg}</p>}
+      {(msg || err) && <p className="error">{msg || err}</p>}
     </div>
   )
 }
