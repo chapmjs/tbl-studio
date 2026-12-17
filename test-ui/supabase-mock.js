@@ -3,7 +3,7 @@ const email = localStorage.getItem('mockEmail') || 'a@byui.edu'
 const T = { t1: { id: 't1', name: 'Team 1' }, t2: { id: 't2', name: 'Team 2' }, t3: { id: 't3', name: 'Team 3' } }
 const db = {
   courses: [{ id: 'c1', name: 'SCM 461', term: 'Winter 2027' }],
-  course_instructors: [{ course_id: 'c1', email: 'prof@byui.edu' }],
+  course_instructors: [{ course_id: 'c1', email: 'prof@byui.edu', courses: { id: 'c1', name: 'SCM 461', term: 'Winter 2027' } }, { course_id: 'c2', email: 'prof@byui.edu', courses: { id: 'c2', name: 'SCM 361', term: 'Winter 2027' } }],
   teams: Object.values(T).map((t) => ({ ...t, course_id: 'c1' })),
   enrollments: [
     { course_id: 'c1', email: 'a@byui.edu', name: 'Ann Lee', team_id: 't1', teams: T.t1 },

@@ -35,7 +35,7 @@ export default function InstructorAssessment() {
   return (
     <div>
       <div className="crumbs"><Link to={`/c/${a.course_id}`}>{a.courses?.name}</Link></div>
-      <h1>{a.title}</h1>
+      <Title a={a} reload={reload} />
       <Controls d={d} reload={reload} />
       {(!live || d.questions.length === 0) && <QuestionEditor d={d} reload={reload} />}
       {live && <>
@@ -50,10 +50,82 @@ export default function InstructorAssessment() {
   )
 }
 
+function Title({ a, reload }) {
+  const [editing, setEditing] = useState(false)
+  const [title, setTitle] = useState(a.title)
+  const [err, setErr] = useState(null)
+  if (!editing) return (
+    <h1>{a.title} <button className="link small" onClick={() => { setTitle(a.title); setEditing(true) }}>rename</button></h1>
+  )
+  return (
+    <form className="inline title-edit" onSubmit={async (e) => {
+      e.preventDefault()
+      try { await q(supabase.from('assessments').update({ title: title.trim() }).eq('id', a.id)); setEditing(false); reload() }
+      catch (x) { setErr(x.message) }
+    }}>
+      <input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus required />
+      <button className="primary">Save</button>
+      <button type="button" className="link" onClick={() => setEditing(false)}>Cancel</button>
+      {err && <span className="error">{err}</span>}
+    </form>
+  )
+}
+
+/** Copy an activity (settings, questions, answer key) into this or another course, as a draft. */
+function CopyActivity({ d, onClose }) {
+  const { a, questions, keys } = d
+  const nav = useNavigate()
+  const [courses] = useLoad(async () => {
+    const mine = await q(supabase.from('course_instructors').select('course_id, courses(id, name, term, archived_at)'))
+    const seen = new Set()
+    return mine.map((m) => m.courses).filter((c) => c && !c.archived_at && !seen.has(c.id) && seen.add(c.id))
+  }, [])
+  const [target, setTarget] = useState(a.course_id)
+  const [title, setTitle] = useState(`${a.title} (copy)`)
+  const [err, setErr] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const run = async () => {
+    setBusy(true); setErr(null)
+    try {
+      const pos = (await q(supabase.from('assessments').select('id').eq('course_id', target))).length + 1
+      const copy = await q(supabase.from('assessments').insert({
+        course_id: target, title: title.trim(), kind: a.kind, feedback: a.feedback, peer_eval: a.peer_eval,
+        status: 'draft', position: pos,
+      }).select().single())
+      if (questions.length) {
+        const rows = await q(supabase.from('questions').insert(questions.map((x) => ({
+          assessment_id: copy.id, position: x.position, stem: x.stem, options: x.options,
+        }))).select())
+        const byPos = Object.fromEntries(questions.map((x) => [x.position, x.id]))
+        const ks = rows.filter((r) => keys[byPos[r.position]] != null)
+          .map((r) => ({ question_id: r.id, correct: keys[byPos[r.position]] }))
+        if (ks.length) await q(supabase.from('answer_keys').insert(ks))
+      }
+      onClose(); nav(`/i/${copy.id}`)
+    } catch (x) { setErr(x.message) } finally { setBusy(false) }
+  }
+  return (
+    <div className="card copy-box">
+      <h3>Copy this activity</h3>
+      <p className="muted small">Copies the settings, questions and answer key — not student work. The copy starts as a draft.</p>
+      <div className="inline">
+        <input value={title} onChange={(e) => setTitle(e.target.value)} style={{ flex: 1 }} />
+        <select value={target} onChange={(e) => setTarget(e.target.value)}>
+          {(courses || []).map((c) => <option key={c.id} value={c.id}>{c.name}{c.term ? ` — ${c.term}` : ''}{c.id === a.course_id ? ' (this course)' : ''}</option>)}
+        </select>
+        <button className="primary" disabled={busy || !title.trim()} onClick={run}>{busy ? 'Copying…' : 'Make copy'}</button>
+        <button className="link" onClick={onClose}>Cancel</button>
+      </div>
+      {err && <p className="error">{err}</p>}
+    </div>
+  )
+}
+
 function Controls({ d, reload }) {
   const { a } = d
   const nav = useNavigate()
   const [err, setErr] = useState(null)
+  const [copying, setCopying] = useState(false)
   const remove = async () => {
     const work = d.subs.length + d.grid.filter((g) => g.tries > 0).length
     const typed = prompt(`Delete "${a.title}"${work ? ' and all student answers, scores, appeals and peer ratings for it' : ''}? ` +
@@ -81,12 +153,14 @@ function Controls({ d, reload }) {
         <span className={`status s-${a.status}`}>{STATUS_LABEL[a.status]}</span>
         <span className="spacer" />
         <a className="button" href={`#/project/${a.id}`} target="_blank" rel="noreferrer">Open projector view ↗</a>
+        <button onClick={() => setCopying(!copying)}>Copy…</button>
         {a.archived_at
           ? <><button onClick={() => set({ archived_at: null })}>Restore</button>
               <button className="danger" onClick={remove}>Delete permanently</button></>
           : <button onClick={() => set({ archived_at: new Date().toISOString() },
               'Archive this activity? Students will no longer see it. All answers and scores are kept, and you can restore it later.')}>Archive</button>}
       </div>
+      {copying && <CopyActivity d={d} onClose={() => setCopying(false)} />}
       {a.archived_at && <p className="warn-text small">Archived — hidden from students. Restore it to make it visible again.</p>}
       <div className="stepper-bar">
         {steps.map(([s, label]) => (

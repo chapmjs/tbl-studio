@@ -82,7 +82,7 @@ function InstructorCourse({ course }) {
       {tab === 'activities' && <Activities course={course} />}
       {tab === 'roster' && <Roster course={course} />}
       {tab === 'peer' && <PeerOverview course={course} />}
-      {tab === 'instructors' && <><Instructors course={course} /><ArchiveCourse course={course} />{course.archived_at && <DeleteCourse course={course} />}</>}
+      {tab === 'instructors' && <><RenameCourse course={course} /><Instructors course={course} /><ArchiveCourse course={course} />{course.archived_at && <DeleteCourse course={course} />}</>}
     </>
   )
 }
@@ -154,6 +154,24 @@ function Activities({ course }) {
         {msg && <p className="error">{msg}</p>}
       </form>
     </>
+  )
+}
+
+function RenameCourse({ course }) {
+  const [f, setF] = useState({ name: course.name, term: course.term || '' })
+  const [msg, setMsg] = useState(null)
+  return (
+    <form className="card inline" onSubmit={async (e) => {
+      e.preventDefault()
+      try { await q(supabase.from('courses').update({ name: f.name.trim(), term: f.term.trim() || null }).eq('id', course.id)); location.reload() }
+      catch (x) { setMsg(x.message) }
+    }}>
+      <h3 style={{ width: '100%' }}>Course name</h3>
+      <input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required style={{ flex: 1 }} />
+      <input value={f.term} placeholder="Term" onChange={(e) => setF({ ...f, term: e.target.value })} />
+      <button disabled={f.name === course.name && f.term === (course.term || '')}>Save</button>
+      {msg && <span className="error">{msg}</span>}
+    </form>
   )
 }
 
