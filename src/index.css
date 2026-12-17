@@ -184,3 +184,5 @@ details.card summary { cursor: pointer; font-weight: 600; }
 .danger-zone { border-color: #efb9b2; } button.danger { border-color: #efb9b2; }
 details.archived summary { cursor: pointer; } details.card.archived .list-item { color: var(--muted); padding: .4rem 0; }
 .title-edit input { font-size: 1.3rem; flex: 1; } .copy-box { background: #faf9f6; margin-top: .6rem; }
+.alloc-select { width: 4.2rem; font-size: 1.1rem; font-weight: 700; text-align: center; padding: .4rem .3rem; flex-shrink: 0; } .alloc-row.has .alloc-select { border-color: var(--accent); background: var(--accent-soft); }
+.pts.over { color: var(--bad); font-weight: 600; } .question.over { border-color: #efb9b2; }

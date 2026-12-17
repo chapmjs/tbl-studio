@@ -16,8 +16,7 @@ export default function IratForm({ assessment, questions, email, onSubmitted }) 
   const total = (qq) => get(qq).reduce((a, b) => a + b, 0)
   const set = (qq, i, v) => {
     const arr = [...get(qq)]
-    const others = total(qq) - arr[i]
-    arr[i] = Math.max(0, Math.min(qq.options.length - others, v))
+    arr[i] = Math.max(0, Math.min(qq.options.length, v))
     setAlloc({ ...alloc, [qq.id]: arr })
   }
   const done = questions.filter((qq) => total(qq) === qq.options.length).length
@@ -37,25 +36,28 @@ export default function IratForm({ assessment, questions, email, onSubmitted }) 
     <div>
       <div className="card info">
         For each question, spread <b>all</b> of its points across the options — put them all on one answer if you're
-        sure, or split them if you're not. A question with 5 options has 5 points; one with 4 options has 4.
+        sure, or split them if you're not. A question with 5 options has 5 points; one with 4 options has 4. Pick a number for each option, or click an option to put all its points there.
         Your answers are saved on this device as you go.
       </div>
       {questions.map((qq) => {
         const n = qq.options.length, t = total(qq), arr = get(qq)
         return (
-          <div key={qq.id} className={`card question ${t === n ? 'complete' : ''}`}>
+          <div key={qq.id} className={`card question ${t === n ? 'complete' : t > n ? 'over' : ''}`}>
             <div className="qhead">
               <span className="qnum">{qq.position}</span>
-              <span className={`pts ${t === n ? 'ok' : t > 0 ? 'partial' : ''}`}>{t} / {n} points</span>
+              <span className={`pts ${t === n ? 'ok' : t > n ? 'over' : t > 0 ? 'partial' : ''}`}>
+                {t} / {n} points{t > n ? ` — remove ${t - n}` : t > 0 && t < n ? ` — ${n - t} left` : ''}
+              </span>
             </div>
             <div className="stem">{qq.stem}</div>
             {qq.options.map((o, i) => (
               <div key={i} className={`alloc-row ${arr[i] > 0 ? 'has' : ''}`}>
-                <div className="stepper">
-                  <button type="button" onClick={() => set(qq, i, arr[i] - 1)} disabled={arr[i] === 0} aria-label="less">−</button>
-                  <span className="val">{arr[i]}</span>
-                  <button type="button" onClick={() => set(qq, i, arr[i] + 1)} disabled={t >= n} aria-label="more">+</button>
-                </div>
+                <select className="alloc-select" value={arr[i]} aria-label={`Points for ${letter(i)}`}
+                  onChange={(e) => set(qq, i, Number(e.target.value))}>
+                  {Array.from({ length: n + 1 }, (_, v) => (
+                    <option key={v} value={v}>{v}</option>
+                  ))}
+                </select>
                 <button type="button" className="opt-text" onClick={() => {
                   const z = qq.options.map(() => 0); z[i] = n; setAlloc({ ...alloc, [qq.id]: z })
                 }} title="Put all points here"><b>{letter(i)}.</b> {o}</button>
