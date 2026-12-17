@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { supabase, q, rpc } from '../lib/supabase'
 import { useLive, useLoad } from '../lib/hooks'
 import { letter, parseQuestions, questionsToText, downloadCsv } from '../lib/format'
@@ -52,7 +52,20 @@ export default function InstructorAssessment() {
 
 function Controls({ d, reload }) {
   const { a } = d
+  const nav = useNavigate()
   const [err, setErr] = useState(null)
+  const remove = async () => {
+    const work = d.subs.length + d.grid.filter((g) => g.tries > 0).length
+    const typed = prompt(`Delete "${a.title}"${work ? ' and all student answers, scores, appeals and peer ratings for it' : ''}? ` +
+      'This cannot be undone.\n\nType DELETE to confirm.')
+    if (typed !== 'DELETE') return
+    try {
+      const rows = await q(supabase.from('assessments').delete().eq('id', a.id).select('id'))
+      if (!rows.length) throw new Error('Not deleted — only an instructor of this course can delete it.')
+      nav(`/c/${a.course_id}`)
+    }
+    catch (x) { setErr(x.message) }
+  }
   const set = async (patch, warn) => {
     if (warn && !confirm(warn)) return
     try { await q(supabase.from('assessments').update(patch).eq('id', a.id)); reload() } catch (x) { setErr(x.message) }
@@ -68,6 +81,7 @@ function Controls({ d, reload }) {
         <span className={`status s-${a.status}`}>{STATUS_LABEL[a.status]}</span>
         <span className="spacer" />
         <a className="button" href={`#/project/${a.id}`} target="_blank" rel="noreferrer">Open projector view ↗</a>
+        <button className="danger" onClick={remove}>Delete</button>
       </div>
       <div className="stepper-bar">
         {steps.map(([s, label]) => (

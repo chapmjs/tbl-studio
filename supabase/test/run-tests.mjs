@@ -155,5 +155,14 @@ const aeOpen = (await as(I, `insert into assessments(course_id,title,kind,status
 await as(I, `insert into questions(assessment_id,position,stem,options) values ($1,1,'Q',array['x','y'])`, [aeOpen]);
 ok((await as(S[0], `select peer_eval_open($1) o`, [aeOpen])).rows[0].o === false, 'peer eval closed until team finishes');
 
+console.log('Deleting');
+ok((await as(S[0], `delete from assessments where id=$1 returning id`, [ae])).rows.length === 0, 'student cannot delete an activity');
+await as(I, `delete from assessments where id=$1`, [ae]);
+ok((await db.query(`select count(*)::int n from questions where assessment_id=$1`, [ae])).rows[0].n === 0, 'deleting an activity removes its questions');
+ok((await as(S[0], `delete from courses where id=$1 returning id`, [course])).rows.length === 0, 'student cannot delete the course');
+await as(I, `delete from courses where id=$1`, [course]);
+const left = (await db.query(`select (select count(*) from enrollments)+(select count(*) from team_attempts)+(select count(*) from irat_responses)+(select count(*) from peer_reviews)+(select count(*) from appeals) n`)).rows[0].n;
+ok(Number(left) === 0, 'deleting a course removes all its student data');
+
 console.log(fails ? `\n${fails} FAILED` : '\nAll tests passed');
 process.exit(fails ? 1 : 0);

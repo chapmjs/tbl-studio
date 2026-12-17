@@ -74,14 +74,14 @@ function InstructorCourse({ course }) {
         <button onClick={doExport} disabled={exporting?.startsWith('Exporting')}>⬇ Export course data</button>
       </div>
       <nav className="tabs">
-        {[['activities', 'Activities'], ['roster', 'Roster & teams'], ['peer', 'Peer evaluations'], ['instructors', 'Instructors']].map(([k, l]) => (
+        {[['activities', 'Activities'], ['roster', 'Roster & teams'], ['peer', 'Peer evaluations'], ['instructors', 'Instructors & settings']].map(([k, l]) => (
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>
         ))}
       </nav>
       {tab === 'activities' && <Activities course={course} />}
       {tab === 'roster' && <Roster course={course} />}
       {tab === 'peer' && <PeerOverview course={course} />}
-      {tab === 'instructors' && <Instructors course={course} />}
+      {tab === 'instructors' && <><Instructors course={course} /><DeleteCourse course={course} /></>}
     </>
   )
 }
@@ -139,6 +139,31 @@ function Activities({ course }) {
         {msg && <p className="error">{msg}</p>}
       </form>
     </>
+  )
+}
+
+function DeleteCourse({ course }) {
+  const nav = useNavigate()
+  const [err, setErr] = useState(null)
+  const remove = async () => {
+    const typed = prompt(`Delete the course "${course.name}"?\n\nThis permanently removes its roster, teams, activities, ` +
+      'answers, scores, appeals, notepads and peer ratings. Export the course data first if you might need it.\n\n' +
+      `Type the course name exactly to confirm:`)
+    if (typed == null) return
+    if (typed.trim() !== course.name.trim()) { setErr('The name didn\'t match, so nothing was deleted.'); return }
+    try {
+      const rows = await q(supabase.from('courses').delete().eq('id', course.id).select('id'))
+      if (!rows.length) throw new Error('Not deleted — only an instructor of this course can delete it.')
+      nav('/')
+    } catch (x) { setErr(x.message) }
+  }
+  return (
+    <div className="card danger-zone">
+      <h3>Delete this course</h3>
+      <p className="muted small">Permanently removes the course and everything in it. Use “Export course data” first if you want a copy.</p>
+      <button className="danger" onClick={remove}>Delete course…</button>
+      {err && <p className="error">{err}</p>}
+    </div>
   )
 }
 
