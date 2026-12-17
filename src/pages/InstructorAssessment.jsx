@@ -81,8 +81,13 @@ function Controls({ d, reload }) {
         <span className={`status s-${a.status}`}>{STATUS_LABEL[a.status]}</span>
         <span className="spacer" />
         <a className="button" href={`#/project/${a.id}`} target="_blank" rel="noreferrer">Open projector view ↗</a>
-        <button className="danger" onClick={remove}>Delete</button>
+        {a.archived_at
+          ? <><button onClick={() => set({ archived_at: null })}>Restore</button>
+              <button className="danger" onClick={remove}>Delete permanently</button></>
+          : <button onClick={() => set({ archived_at: new Date().toISOString() },
+              'Archive this activity? Students will no longer see it. All answers and scores are kept, and you can restore it later.')}>Archive</button>}
       </div>
+      {a.archived_at && <p className="warn-text small">Archived — hidden from students. Restore it to make it visible again.</p>}
       <div className="stepper-bar">
         {steps.map(([s, label]) => (
           <button key={s} className={a.status === s ? 'on' : ''} disabled={a.status === s || (s !== 'draft' && (d.questions.length === 0 || missingKeys > 0))}

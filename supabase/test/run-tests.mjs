@@ -155,6 +155,20 @@ const aeOpen = (await as(I, `insert into assessments(course_id,title,kind,status
 await as(I, `insert into questions(assessment_id,position,stem,options) values ($1,1,'Q',array['x','y'])`, [aeOpen]);
 ok((await as(S[0], `select peer_eval_open($1) o`, [aeOpen])).rows[0].o === false, 'peer eval closed until team finishes');
 
+console.log('Archiving');
+await as(I, `update assessments set archived_at=now() where id=$1`, [ae]);
+ok((await as(S[0], `select * from assessments where id=$1`, [ae])).rows.length === 0, 'archived activity hidden from students');
+ok((await as(I, `select * from assessments where id=$1`, [ae])).rows.length === 1, 'archived activity still visible to instructor');
+await expectError(S[0], `select confirm_team_choice($1,0)`, [aq], /archived/, 'no team answers on an archived activity');
+await expectError(S[0], `update notes set plain='x' where question_id=$1`, [aq], /archived/, 'no notepad edits on an archived activity');
+await as(I, `update assessments set archived_at=null where id=$1`, [ae]);
+ok((await as(S[0], `select * from assessments where id=$1`, [ae])).rows.length === 1, 'restored activity visible again');
+await as(I, `update courses set archived_at=now() where id=$1`, [course]);
+ok((await as(S[0], `select * from courses`)).rows.length === 0 && (await as(S[0], `select * from assessments`)).rows.length === 0, 'archived course hides course and its activities');
+ok((await as(I, `select * from courses`)).rows.length === 1, 'instructor still sees archived course');
+await as(I, `update courses set archived_at=null where id=$1`, [course]);
+ok((await as(S[0], `select * from courses`)).rows.length === 1, 'restored course visible again');
+
 console.log('Deleting');
 ok((await as(S[0], `delete from assessments where id=$1 returning id`, [ae])).rows.length === 0, 'student cannot delete an activity');
 await as(I, `delete from assessments where id=$1`, [ae]);

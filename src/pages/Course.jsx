@@ -27,7 +27,8 @@ export default function Course() {
   return (
     <div>
       <div className="crumbs"><Link to="/">Courses</Link></div>
-      <h1>{data.course.name} <span className="muted small">{data.course.term}</span></h1>
+      <h1>{data.course.name} <span className="muted small">{data.course.term}</span>
+        {data.course.archived_at && <span className="status s-closed" style={{ marginLeft: '.6rem' }}>Archived</span>}</h1>
       {data.teach ? <InstructorCourse course={data.course} /> : <StudentCourse course={data.course} />}
     </div>
   )
@@ -81,7 +82,7 @@ function InstructorCourse({ course }) {
       {tab === 'activities' && <Activities course={course} />}
       {tab === 'roster' && <Roster course={course} />}
       {tab === 'peer' && <PeerOverview course={course} />}
-      {tab === 'instructors' && <><Instructors course={course} /><DeleteCourse course={course} /></>}
+      {tab === 'instructors' && <><Instructors course={course} /><ArchiveCourse course={course} />{course.archived_at && <DeleteCourse course={course} />}</>}
     </>
   )
 }
@@ -111,7 +112,7 @@ function Activities({ course }) {
     <>
       {err && <p className="error">{err}</p>}
       <div className="list">
-        {list?.map((a) => (
+        {list?.filter((a) => !a.archived_at).map((a) => (
           <Link key={a.id} to={`/i/${a.id}`} className="card list-item">
             <span>{a.title}</span>
             <span className="muted small">
@@ -122,6 +123,20 @@ function Activities({ course }) {
           </Link>
         ))}
       </div>
+      {list?.some((a) => a.archived_at) && (
+        <details className="card archived">
+          <summary>Archived activities ({list.filter((a) => a.archived_at).length})</summary>
+          <div className="list">
+            {list.filter((a) => a.archived_at).map((a) => (
+              <Link key={a.id} to={`/i/${a.id}`} className="list-item">
+                <span>{a.title}</span><span className="muted small">archived {new Date(a.archived_at).toLocaleDateString()}</span>
+                <span className="status s-closed">Archived</span>
+              </Link>
+            ))}
+          </div>
+          <p className="muted small">Open one to restore it or delete it permanently.</p>
+        </details>
+      )}
       <form className="card row-form" onSubmit={create}>
         <h3>New activity</h3>
         <input placeholder="Title, e.g. Chapter 3 RAT" value={title} onChange={(e) => setTitle(e.target.value)} required />
@@ -139,6 +154,27 @@ function Activities({ course }) {
         {msg && <p className="error">{msg}</p>}
       </form>
     </>
+  )
+}
+
+function ArchiveCourse({ course }) {
+  const [err, setErr] = useState(null)
+  const set = async (archived_at, msg) => {
+    if (msg && !confirm(msg)) return
+    try { await q(supabase.from('courses').update({ archived_at }).eq('id', course.id)); location.reload() }
+    catch (x) { setErr(x.message) }
+  }
+  return (
+    <div className="card">
+      <h3>{course.archived_at ? 'This course is archived' : 'Archive this course'}</h3>
+      <p className="muted small">{course.archived_at
+        ? 'Students can\'t see it. Everything is kept. Restore it to reopen it, or delete it permanently below.'
+        : 'Hides the course and all its activities from students at the end of a term. Everything is kept and you can restore it any time.'}</p>
+      {course.archived_at
+        ? <button onClick={() => set(null)}>Restore course</button>
+        : <button onClick={() => set(new Date().toISOString(), `Archive "${course.name}"? Students will no longer see it.`)}>Archive course</button>}
+      {err && <p className="error">{err}</p>}
+    </div>
   )
 }
 

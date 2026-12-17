@@ -182,3 +182,4 @@ details.card summary { cursor: pointer; font-weight: 600; }
 .export-bar { margin-top: -3rem; margin-bottom: 1rem; } @media (max-width: 700px) { .export-bar { margin-top: 0; } }
 .proj-error { background: #7a1f17; color: #fff; padding: .6rem 1rem; border-radius: 8px; margin-bottom: 1rem; font-size: 1.1rem; }
 .danger-zone { border-color: #efb9b2; } button.danger { border-color: #efb9b2; }
+details.archived summary { cursor: pointer; } details.card.archived .list-item { color: var(--muted); padding: .4rem 0; }

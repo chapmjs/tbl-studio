@@ -24,13 +24,25 @@ export default function Home() {
         </div>
       )}
       <div className="grid">
-        {data?.map((c) => (
+        {data?.filter((c) => !c.archived_at).map((c) => (
           <Link key={c.id} to={`/c/${c.id}`} className="card tile">
             <div className="tile-title">{c.name}</div>
             <div className="muted small">{c.term}{c.teach && <span className="badge">Instructor</span>}</div>
           </Link>
         ))}
       </div>
+      {data?.some((c) => c.archived_at) && (
+        <details className="archived" style={{ marginTop: '1rem' }}>
+          <summary className="muted">Archived courses ({data.filter((c) => c.archived_at).length})</summary>
+          <div className="grid" style={{ marginTop: '.6rem' }}>
+            {data.filter((c) => c.archived_at).map((c) => (
+              <Link key={c.id} to={`/c/${c.id}`} className="card tile muted">
+                <div className="tile-title">{c.name}</div><div className="small">{c.term} · archived</div>
+              </Link>
+            ))}
+          </div>
+        </details>
+      )}
       {profile?.can_create_courses && <NewCourse />}
     </div>
   )
