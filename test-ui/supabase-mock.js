@@ -44,7 +44,7 @@ const db = {
     { id: 3, question_id: 'q2', team_id: 't1', choice: 2, correct: false },
   ],
   burns: [{ question_id: 'q1', team_id: 't1', email: 'b@byui.edu' }],
-  appeals: [{ question_id: 'q1', team_id: 't1', body: 'Option B also describes the constraint because the chapter defines capacity relative to demand.', status: 'submitted', updated_by: 'b@byui.edu' }],
+  appeals: [{ question_id: 'q1', team_id: 't1', body: 'Option B also describes the constraint because the chapter defines capacity relative to demand.', status: 'approved', instructor_note: 'Fair point — the chapter does define it relative to demand.', updated_by: 'b@byui.edu', questions: { assessment_id: 'a1' } }],
   notes: [],
   irat_makeups: [{ assessment_id: 'a1', email: 'd@byui.edu', until: '2026-12-20T23:59:00Z' }],
   peer_reviews: [{ assessment_id: 'a1', reviewer: 'b@byui.edu', reviewee: 'a@byui.edu', prepared: 2, contributed: 3, comment_peer: 'Read the chapter please', comment_instructor: 'Came late' }],
@@ -61,6 +61,7 @@ class Query {
   select() { return this } order() { return this } limit() { return this } range(a, b) { this.rng = [a, b]; return this }
   eq(c, v) { this.f.push((r) => r[c] === v); return this }
   in(c, vs) { this.f.push((r) => vs.includes(r[c])); return this }
+  neq(c, v) { this.f.push((r) => r[c] !== v); return this }
   single() { this.one = true; return this } maybeSingle() { this.one = 'maybe'; return this }
   insert(rows) { this.op = 'w'; this.rows = rows; return this } update(patch) { this.op = 'u'; this.patch = patch; return this }
   upsert() { this.op = 'w'; return this } delete() { this.op = 'w'; return this }

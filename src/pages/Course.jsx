@@ -43,9 +43,20 @@ function StudentCourse({ course }) {
       q(supabase.from('irat_makeups').select('assessment_id, until').eq('email', email)).catch(() => []),
       q(supabase.from('irat_submissions').select('assessment_id').eq('email', email)),
     ])
+    const decided = me?.team_id
+      ? await q(supabase.from('appeals').select('status, questions(assessment_id)').eq('team_id', me.team_id).neq('status', 'draft')).catch(() => [])
+      : []
+    const appealState = {}
+    for (const ap of decided) {
+      const aid = ap.questions?.assessment_id; if (!aid) continue
+      const cur = appealState[aid]
+      // approved beats denied beats submitted, for the badge
+      const rank = { submitted: 1, denied: 2, approved: 3 }
+      if (!cur || rank[ap.status] > rank[cur]) appealState[aid] = ap.status
+    }
     const done = new Set(subs.map((x) => x.assessment_id))
     const makeups = new Set(mk.filter((m) => !done.has(m.assessment_id) && (!m.until || new Date(m.until) > new Date())).map((m) => m.assessment_id))
-    return { team: me?.teams?.name, list, makeups }
+    return { team: me?.teams?.name, list, makeups, appealState }
   }, [course.id])
   useLive('student-course', [{ table: 'assessments', filter: `course_id=eq.${course.id}` }], reload)
   if (!data) return null
@@ -57,7 +68,9 @@ function StudentCourse({ course }) {
         {data.list.length === 0 && <p className="muted">Nothing is open yet.</p>}
         {data.list.map((a) => (
           <Link key={a.id} to={`/a/${a.id}`} className={`card list-item ${a.status !== 'closed' || data.makeups.has(a.id) ? 'live' : ''}`}>
-            <span>{a.title}{data.makeups.has(a.id) && <span className="badge makeup">Makeup iRAT open</span>}</span>
+            <span>{a.title}{data.makeups.has(a.id) && <span className="badge makeup">Makeup iRAT open</span>}
+              {data.appealState[a.id] && <span className={`badge appeal-${data.appealState[a.id]}`}>
+                {data.appealState[a.id] === 'approved' ? 'Appeal approved ✓' : data.appealState[a.id] === 'denied' ? 'Appeal decided' : 'Appeal under review'}</span>}</span>
             <span className="muted small">{a.kind === 'rat' ? 'Readiness assurance' : 'Application exercise'}</span>
             <span className={`status s-${a.status}`}>{STATUS_LABEL[a.status]}</span>
           </Link>

@@ -199,3 +199,7 @@ details.archived summary { cursor: pointer; } details.card.archived .list-item {
 .peer-mine .inline { gap: 1rem; }
 .peer-mine-row { border-top: 1px solid var(--line); padding: .5rem 0; }
 .peer-mine-row ul { margin: .3rem 0 0; }
+.badge.appeal-approved, .status.s-appeal-approved { background: var(--good-soft); color: var(--good); }
+.badge.appeal-denied, .status.s-appeal-denied { background: #eceae5; color: var(--muted); }
+.badge.appeal-submitted, .status.s-appeal-submitted { background: var(--warn-soft); color: var(--warn); }
+.appeals .appeal-done { margin-bottom: .5rem; }

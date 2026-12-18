@@ -233,15 +233,18 @@ function WrapUp({ a, questions, team, data, email, onBack }) {
 
 function Results({ a, questions, team, email }) {
   const [data, err] = useLoad(async () => {
-    const [mine, grid, irat, keys, members] = await Promise.all([
+    const [mine, grid, irat, keys, members, appeals] = await Promise.all([
       rpc('assessment_scores', { p_assessment: a.id }),
       team ? rpc('team_question_scores', { p_assessment: a.id }) : [],
       a.kind === 'rat' ? q(supabase.from('irat_responses').select('*').eq('assessment_id', a.id).eq('email', email)) : [],
       q(supabase.from('answer_keys').select('*').in('question_id', questions.map((x) => x.id))),
       team ? q(supabase.from('enrollments').select('email, name').eq('team_id', team.id).order('name')) : null,
+      team && a.kind === 'rat'
+        ? q(supabase.from('appeals').select('*').eq('team_id', team.id).in('question_id', questions.map((x) => x.id)).neq('status', 'draft'))
+        : [],
     ])
     return {
-      members,
+      members, appeals,
       me: mine[0], grid: Object.fromEntries(grid.map((g) => [g.question_id, g])),
       irat: Object.fromEntries(irat.map((r) => [r.question_id, r.allocation])),
       keys: Object.fromEntries(keys.map((k) => [k.question_id, k.correct])),
@@ -251,8 +254,25 @@ function Results({ a, questions, team, email }) {
   if (err) return <p className="card muted">{err}</p>
   if (!data) return <p className="muted">Loading results…</p>
   const { me } = data
+  const qById = Object.fromEntries(questions.map((x) => [x.id, x]))
+  const STATUS = { submitted: 'Under review', approved: 'Approved ✓ — full credit', denied: 'Not approved' }
   return (
     <div>
+      {data.appeals.length > 0 && (
+        <div className="card appeals">
+          <h3>Your team's appeals</h3>
+          {[...data.appeals].sort((x, y) => qById[x.question_id].position - qById[y.question_id].position).map((ap) => (
+            <div key={ap.question_id} className={`appeal-done s-${ap.status}`}>
+              <div className="inline">
+                <b>Question {qById[ap.question_id].position}</b>
+                <span className={`status s-appeal-${ap.status}`}>{STATUS[ap.status]}</span>
+              </div>
+              <p className="small muted" style={{ margin: '.2rem 0' }}>Your team wrote: “{ap.body}”</p>
+              {ap.instructor_note && <p className="small" style={{ margin: '.2rem 0' }}><b>Instructor:</b> {ap.instructor_note}</p>}
+            </div>
+          ))}
+        </div>
+      )}
       <div className="score-cards">
         {a.kind === 'rat' && <div className="card stat"><div className="big">{me?.irat ?? 0}<span className="muted">/{me?.irat_max}</span></div>iRAT</div>}
         <div className="card stat"><div className="big">{me?.team_score ?? 0}<span className="muted">/{me?.team_max}</span></div>{a.kind === 'rat' ? 'tRAT' : 'Team'}</div>
@@ -268,7 +288,7 @@ function Results({ a, questions, team, email }) {
                 <td>{k != null ? letter(k) : '—'}</td>
                 {a.kind === 'rat' && <td>{al ? `${al[k] ?? 0}/${x.options.length}` : '—'}</td>}
                 <td>{g ? `${g.points}/${g.max_points}` : '—'}</td>
-                <td>{g?.appeal_status || ''}</td>
+                <td>{g?.appeal_status === 'approved' ? 'approved ✓' : g?.appeal_status === 'submitted' ? 'under review' : g?.appeal_status || ''}</td>
                 <td>{team && <button className="link small" onClick={() => setOpenNote(openNote === x.id ? null : x.id)}>notes</button>}</td>
               </tr>
             )
