@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { supabase, q, rpc } from '../lib/supabase'
+import { supabase, q, rpc, attachModels } from '../lib/supabase'
 import { useLive, useLoad, useTeamChannel } from '../lib/hooks'
 import { useAuth } from '../lib/auth'
 import { letter } from '../lib/format'
@@ -16,7 +16,7 @@ export default function StudentAssessment() {
   const [base, err, reload] = useLoad(async () => {
     if (!email) return undefined
     const a = await q(supabase.from('assessments').select('*, courses(name)').eq('id', id).single())
-    const questions = await q(supabase.from('questions').select('*').eq('assessment_id', id).order('position'))
+    const questions = await attachModels(await q(supabase.from('questions').select('*').eq('assessment_id', id).order('position')))
     const me = (await q(supabase.from('enrollments').select('team_id, teams(id, name)').eq('course_id', a.course_id).eq('email', email)))[0]
     const submitted = a.kind === 'rat'
       ? (await q(supabase.from('irat_submissions').select('submitted_at').eq('assessment_id', id).eq('email', email))).length > 0

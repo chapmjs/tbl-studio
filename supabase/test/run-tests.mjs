@@ -174,7 +174,14 @@ ok(aeg.find(g => g.team_id === t1).points === 3 && aeg.find(g => g.team_id === t
 console.log('Open questions & images');
 await expectError(I, `insert into questions(assessment_id,position,stem,options,kind) values ($1,9,'Explain',array[]::text[],'open')`, [rat], /only be used in application exercises/, 'open questions not allowed in a RAT');
 await expectError(I, `insert into questions(assessment_id,position,stem,options,kind) values ($1,9,'x',array['a'],'mc')`, [ae], /check/, 'MC still needs 2+ options');
-const oq = (await as(I, `insert into questions(assessment_id,position,stem,options,kind,image_url,model_answer) values ($1,2,'Compute the throughput',array[]::text[],'open','https://x/y.png','12 units/hr') returning id`, [ae])).rows[0].id;
+const oq = (await as(I, `insert into questions(assessment_id,position,stem,options,kind,image_url) values ($1,2,'Compute the throughput',array[]::text[],'open','https://x/y.png') returning id`, [ae])).rows[0].id;
+await as(I, `insert into model_answers values ($1,'12 units/hr')`, [oq]);
+await expectError(S[0], `insert into model_answers values ($1,'x') on conflict (question_id) do update set body='x'`, [oq], /policy|permission/i, 'students cannot write model answers');
+ok((await as(S[0], `select * from model_answers where question_id=$1`, [oq])).rows.length === 0, 'model answer hidden from students before reveal');
+ok(!('model_answer' in (await as(S[0], `select * from questions where id=$1`, [oq])).rows[0]), 'question rows no longer carry the model answer');
+await as(I, `update questions set reveal='answer' where id=$1`, [oq]);
+ok((await as(S[0], `select body from model_answers where question_id=$1`, [oq])).rows[0]?.body === '12 units/hr', 'model answer visible after reveal');
+await as(I, `update questions set reveal='hidden' where id=$1`, [oq]);
 await expectError(S[0], `select submit_open_answer($1,'  ')`, [oq], /Write your team/, 'empty answer rejected');
 await as(S[0], `select submit_open_answer($1,'About 12 per hour because the bottleneck is station 2')`, [oq]);
 await expectError(S[1], `select submit_open_answer($1,'different')`, [oq], /already submitted/, 'one answer per team');

@@ -1,5 +1,5 @@
 import JSZip from 'jszip'
-import { supabase, q, rpc } from './supabase'
+import { supabase, q, rpc, attachModels } from './supabase'
 import { letter } from './format'
 
 const PAGE = 1000 // Supabase returns at most 1000 rows per request
@@ -45,7 +45,7 @@ export async function exportCourse(course, onProgress = () => {}) {
 
   for (const [i, a] of acts.entries()) {
     onProgress(`${a.title} (${i + 1}/${acts.length})`)
-    const qs = await all(() => supabase.from('questions').select('*').eq('assessment_id', a.id).order('position'))
+    const qs = await attachModels(await all(() => supabase.from('questions').select('*').eq('assessment_id', a.id).order('position')))
     if (!qs.length) continue
     const ids = qs.map((x) => x.id)
     const pos = Object.fromEntries(qs.map((x) => [x.id, x.position]))

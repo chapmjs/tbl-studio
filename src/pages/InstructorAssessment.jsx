@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { supabase, q, rpc } from '../lib/supabase'
+import { supabase, q, rpc, attachModels } from '../lib/supabase'
 import { useLive, useLoad } from '../lib/hooks'
 import { letter, parseQuestions, questionsToText, downloadCsv, keyCheck } from '../lib/format'
 import { STATUS_LABEL } from './Course'
@@ -10,7 +10,7 @@ export default function InstructorAssessment() {
   const { id } = useParams()
   const [d, err, reload] = useLoad(async () => {
     const a = await q(supabase.from('assessments').select('*, courses(name)').eq('id', id).single())
-    const questions = await q(supabase.from('questions').select('*').eq('assessment_id', id).order('position'))
+    const questions = await attachModels(await q(supabase.from('questions').select('*').eq('assessment_id', id).order('position')))
     const ids = questions.map((x) => x.id)
     const [keys, teams, roster, subs, irat, appeals, grid, makeups, openAnswers] = await Promise.all([
       ids.length ? q(supabase.from('answer_keys').select('*').in('question_id', ids)) : [],
@@ -99,12 +99,15 @@ function CopyActivity({ d, onClose }) {
       if (questions.length) {
         const rows = await q(supabase.from('questions').insert(questions.map((x) => ({
           assessment_id: copy.id, position: x.position, stem: x.stem, options: x.options,
-          kind: x.kind || 'mc', image_url: x.image_url || null, model_answer: x.model_answer || null,
+          kind: x.kind || 'mc', image_url: x.image_url || null,
         }))).select())
         const byPos = Object.fromEntries(questions.map((x) => [x.position, x.id]))
         const ks = rows.filter((r) => keys[byPos[r.position]] != null)
           .map((r) => ({ question_id: r.id, correct: keys[byPos[r.position]] }))
         if (ks.length) await q(supabase.from('answer_keys').insert(ks))
+        const ms = rows.filter((r) => questions.find((x) => x.id === byPos[r.position])?.model_answer)
+          .map((r) => ({ question_id: r.id, body: questions.find((x) => x.id === byPos[r.position]).model_answer }))
+        if (ms.length) await q(supabase.from('model_answers').insert(ms))
       }
       onClose(); nav(`/i/${copy.id}`)
     } catch (x) { setErr(x.message) } finally { setBusy(false) }
@@ -199,7 +202,13 @@ function QuestionEditor({ d, reload }) {
   const hasWork = d.grid.some((g) => g.tries > 0 || g.solved) || d.subs.length > 0
   const sameShape = parsed.questions.length === questions.length &&
     parsed.questions.every((p, i) => p.options.length === questions[i].options.length && p.kind === (questions[i].kind || 'mc'))
-  const row = (p) => ({ stem: p.stem, options: p.options, kind: p.kind, image_url: p.image || null, model_answer: p.model || null })
+  const row = (p) => ({ stem: p.stem, options: p.options, kind: p.kind, image_url: p.image || null })
+  const syncModels = async (pairs) => {          // [[question id, parsed question]]
+    const up = pairs.filter(([, p]) => p.kind === 'open' && p.model).map(([id, p]) => ({ question_id: id, body: p.model }))
+    const drop = pairs.filter(([, p]) => !(p.kind === 'open' && p.model)).map(([id]) => id)
+    if (up.length) await q(supabase.from('model_answers').upsert(up))
+    if (drop.length) await q(supabase.from('model_answers').delete().in('question_id', drop))
+  }
 
   // Upload a picture and put an "Image:" line into question i's text — at the cursor if it is
   // inside that question's text, otherwise at the end of the question text (above the options).
@@ -236,6 +245,7 @@ function QuestionEditor({ d, reload }) {
           await q(supabase.from('questions').update(row(p)).eq('id', questions[i].id))
           if (p.kind === 'mc') await q(supabase.from('answer_keys').upsert({ question_id: questions[i].id, correct: p.correct }))
         }
+        await syncModels(questions.map((x, i) => [x.id, parsed.questions[i]]))
       } else {
         if (questions.length) await q(supabase.from('questions').delete().eq('assessment_id', a.id))
         const rows = await q(supabase.from('questions').insert(parsed.questions.map((p, i) => ({
@@ -244,6 +254,7 @@ function QuestionEditor({ d, reload }) {
         const ks = rows.filter((r) => parsed.questions[r.position - 1].kind === 'mc')
           .map((r) => ({ question_id: r.id, correct: parsed.questions[r.position - 1].correct }))
         if (ks.length) await q(supabase.from('answer_keys').insert(ks))
+        await syncModels(rows.map((r) => [r.id, parsed.questions[r.position - 1]]))
       }
       setMsg('Saved.'); reload()
     } catch (x) { setMsg(x.message) }

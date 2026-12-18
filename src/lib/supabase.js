@@ -22,3 +22,15 @@ export async function q(builder) {
   if (error) throw new Error(error.message)
   return data
 }
+
+/**
+ * Add `model_answer` to open-response questions from the protected model_answers
+ * table. Students only get the ones you've revealed; instructors get all of them.
+ */
+export async function attachModels(questions) {
+  const ids = questions.filter((x) => x.kind === 'open').map((x) => x.id)
+  if (!ids.length) return questions
+  const { data } = await supabase.from('model_answers').select('question_id, body').in('question_id', ids)
+  const m = Object.fromEntries((data || []).map((r) => [r.question_id, r.body]))
+  return questions.map((x) => (x.kind === 'open' ? { ...x, model_answer: m[x.id] || null } : x))
+}

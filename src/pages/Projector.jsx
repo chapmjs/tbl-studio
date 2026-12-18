@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { supabase, q, rpc } from '../lib/supabase'
+import { supabase, q, rpc, attachModels } from '../lib/supabase'
 import { useLive, useLoad } from '../lib/hooks'
 import { letter } from '../lib/format'
 import RichStem from '../components/RichStem'
@@ -18,7 +18,7 @@ export default function Projector() {
   const [d, err, reload] = useLoad(async () => {
     const a = await q(supabase.from('assessments').select('*').eq('id', id).single())
     const [questions, teams, grid] = await Promise.all([
-      q(supabase.from('questions').select('*').eq('assessment_id', id).order('position')),
+      q(supabase.from('questions').select('*').eq('assessment_id', id).order('position')).then(attachModels),
       q(supabase.from('teams').select('*').eq('course_id', a.course_id).order('name')),
       rpc('team_question_scores', { p_assessment: id }),
     ])
