@@ -214,6 +214,17 @@ function WrapUp({ a, questions, team, data, email, onBack }) {
   }
   const missed = questions.filter((x) => data.attempts.some((t) => t.question_id === x.id && t.correct === false))
   const hasAppeals = a.kind === 'rat' && data.burns.length > 0
+  const burnedQs = new Set(data.burns.map((b) => b.question_id))
+  const appealsToWrite = hasAppeals && [...burnedQs].some((qid) => {
+    const ap = data.appeals.find((x) => x.question_id === qid)
+    return !ap || ap.status === 'draft'
+  })
+  const peer = (
+    <>
+      {a.peer_eval && <div className="step-label">{appealsToWrite ? 'Step 2 · ' : ''}Peer evaluation (just you)</div>}
+      <PeerEval assessment={a} members={data.members} email={email} />
+    </>
+  )
   return (
     <div>
       <div className="card center-text wrap-head">
@@ -224,9 +235,17 @@ function WrapUp({ a, questions, team, data, email, onBack }) {
               {missed.length > 0 && <span className="muted small"> · missed on the first try: {missed.map((x) => x.position).join(', ')}</span>}</p>}
         <button className="link small" onClick={onBack}>← Review the questions</button>
       </div>
-      {hasAppeals && <><div className="step-label">Step 1 · Team appeals</div><Appeals questions={questions} data={data} /></>}
-      {a.peer_eval && <div className="step-label">{hasAppeals ? 'Step 2 · ' : ''}Peer evaluation (just you)</div>}
-      <PeerEval assessment={a} members={data.members} email={email} />
+      {appealsToWrite ? (
+        <>
+          <div className="step-label">Step 1 · Team appeals</div><Appeals questions={questions} data={data} />
+          {peer}
+        </>
+      ) : (
+        <>
+          {peer}
+          {hasAppeals && <><div className="step-label">Team appeals</div><Appeals questions={questions} data={data} /></>}
+        </>
+      )}
     </div>
   )
 }
@@ -258,21 +277,6 @@ function Results({ a, questions, team, email }) {
   const STATUS = { submitted: 'Under review', approved: 'Approved ✓ — full credit', denied: 'Not approved' }
   return (
     <div>
-      {data.appeals.length > 0 && (
-        <div className="card appeals">
-          <h3>Your team's appeals</h3>
-          {[...data.appeals].sort((x, y) => qById[x.question_id].position - qById[y.question_id].position).map((ap) => (
-            <div key={ap.question_id} className={`appeal-done s-${ap.status}`}>
-              <div className="inline">
-                <b>Question {qById[ap.question_id].position}</b>
-                <span className={`status s-appeal-${ap.status}`}>{STATUS[ap.status]}</span>
-              </div>
-              <p className="small muted" style={{ margin: '.2rem 0' }}>Your team wrote: “{ap.body}”</p>
-              {ap.instructor_note && <p className="small" style={{ margin: '.2rem 0' }}><b>Instructor:</b> {ap.instructor_note}</p>}
-            </div>
-          ))}
-        </div>
-      )}
       <div className="score-cards">
         {a.kind === 'rat' && <div className="card stat"><div className="big">{me?.irat ?? 0}<span className="muted">/{me?.irat_max}</span></div>iRAT</div>}
         <div className="card stat"><div className="big">{me?.team_score ?? 0}<span className="muted">/{me?.team_max}</span></div>{a.kind === 'rat' ? 'tRAT' : 'Team'}</div>
@@ -297,6 +301,21 @@ function Results({ a, questions, team, email }) {
       </table>
       {openNote && team && <Notepad teamId={team.id} questionId={openNote} readOnly />}
       {team && data.members && <PeerEval assessment={a} members={data.members} email={email} />}
+      {data.appeals.length > 0 && (
+        <div className="card appeals">
+          <h3>Your team's appeals</h3>
+          {[...data.appeals].sort((x, y) => qById[x.question_id].position - qById[y.question_id].position).map((ap) => (
+            <div key={ap.question_id} className={`appeal-done s-${ap.status}`}>
+              <div className="inline">
+                <b>Question {qById[ap.question_id].position}</b>
+                <span className={`status s-appeal-${ap.status}`}>{STATUS[ap.status]}</span>
+              </div>
+              <p className="small muted" style={{ margin: '.2rem 0' }}>Your team wrote: “{ap.body}”</p>
+              {ap.instructor_note && <p className="small" style={{ margin: '.2rem 0' }}><b>Instructor:</b> {ap.instructor_note}</p>}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

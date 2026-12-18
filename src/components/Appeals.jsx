@@ -5,14 +5,15 @@ import { rpc } from '../lib/supabase'
 export default function Appeals({ questions, data }) {
   const burned = questions.filter((qq) => data.burns.some((b) => b.question_id === qq.id))
   if (!burned.length) return null
+  const allSent = burned.every((qq) => { const ap = data.appeals.find((a) => a.question_id === qq.id); return ap && ap.status !== 'draft' })
   return (
     <div className="card appeals">
       <h2>🔥 Appeals</h2>
-      <p className="muted small">
+      {!allSent && <p className="muted small">
         Once your team finishes, write 2–3 sentences for each burning question explaining why your answer should
         also count — cite the reading where you can. Anyone on the team can type; one person submits.
         Approved appeals give everyone on your team full credit for that question.
-      </p>
+      </p>}
       {burned.map((qq) => <AppealBox key={qq.id} question={qq} appeal={data.appeals.find((a) => a.question_id === qq.id)} reload={data.reload} />)}
     </div>
   )
