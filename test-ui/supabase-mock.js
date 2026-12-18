@@ -22,6 +22,9 @@ const db = {
     { id: 'q2', assessment_id: 'a1', position: 2, stem: "Little's Law relates which three quantities?", options: ['Cost, quality, time', 'Inventory, flow rate, flow time', 'Capacity, utilization, demand', 'Setup, batch, lead time'], reveal: 'scores' },
     { id: 'q3', assessment_id: 'a1', position: 3, stem: 'If utilization approaches 100%, waiting time…', options: ['falls', 'stays the same', 'grows without bound', 'becomes zero', 'halves'], reveal: 'hidden' },
     { id: 'q4', assessment_id: 'a2', position: 1, stem: 'Where should the clinic add a nurse?', options: ['Check-in', 'Triage', 'Exam'], reveal: 'hidden' },
+    { id: 'q5', assessment_id: 'a2', position: 2, kind: 'open', stem: 'Using the process map, what is the clinic\'s hourly capacity? Show your work.', options: [], reveal: localStorage.getItem('mockReveal5') || 'scores',
+      image_url: 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="520" height="120"><rect width="520" height="120" fill="#fff"/><g font-family="sans-serif" font-size="16"><rect x="10" y="35" width="120" height="50" fill="#dbeafe" stroke="#1f5f8b"/><text x="30" y="65">Check-in 6/hr</text><rect x="200" y="35" width="120" height="50" fill="#dbeafe" stroke="#1f5f8b"/><text x="225" y="65">Triage 4/hr</text><rect x="390" y="35" width="120" height="50" fill="#dbeafe" stroke="#1f5f8b"/><text x="415" y="65">Exam 5/hr</text></g><path d="M130 60h70M320 60h70" stroke="#333" stroke-width="2"/></svg>'),
+      model_answer: '4 patients per hour — triage is the bottleneck' },
   ],
   answer_keys: [{ question_id: 'q1', correct: 2 }, { question_id: 'q2', correct: 1 }, { question_id: 'q3', correct: 2 }, { question_id: 'q4', correct: 1 }],
   irat_submissions: [{ assessment_id: 'a1', email: 'a@byui.edu' }, { assessment_id: 'a1', email: 'b@byui.edu' }, { assessment_id: 'a1', email: 'e@byui.edu' }],
@@ -48,6 +51,7 @@ const db = {
   burns: [{ question_id: 'q1', team_id: 't1', email: 'b@byui.edu' }],
   appeals: [{ question_id: 'q1', team_id: 't1', body: 'Option B also describes the constraint because the chapter defines capacity relative to demand.', status: 'approved', instructor_note: 'Fair point — the chapter does define it relative to demand.', updated_by: 'b@byui.edu', questions: { assessment_id: 'a1' } }],
   notes: [],
+  open_answers: [{ question_id: 'q5', team_id: 't2', body: '4 per hour. Triage is slowest (4/hr), so it limits the whole clinic.', submitted_by: 'c@byui.edu' }, { question_id: 'q5', team_id: 't3', body: '5/hr — average of the stations?', submitted_by: 'd@byui.edu' }],
   irat_makeups: [{ assessment_id: 'a1', email: 'd@byui.edu', until: '2026-12-20T23:59:00Z' }],
   peer_reviews: [{ assessment_id: 'a1', reviewer: 'b@byui.edu', reviewee: 'a@byui.edu', prepared: 2, contributed: 3, comment_peer: 'Read the chapter please', comment_instructor: 'Came late' }],
 }

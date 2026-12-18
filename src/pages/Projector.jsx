@@ -21,15 +21,19 @@ export default function Projector() {
       rpc('team_question_scores', { p_assessment: id }),
     ])
     const ids = questions.map((x) => x.id)
-    const [keys, progress] = ids.length ? await Promise.all([
+    const [keys, progress, open] = ids.length ? await Promise.all([
       q(supabase.from('answer_keys').select('*').in('question_id', ids)),
       q(supabase.from('team_progress').select('question_id, team_id, tried').in('question_id', ids)),
-    ]) : [[], []]
+      questions.some((x) => x.kind === 'open')
+        ? q(supabase.from('open_answers').select('*').in('question_id', ids)).catch(() => []) : [],
+    ]) : [[], [], []]
+    const openBy = {}
+    for (const r of open) (openBy[r.question_id] ||= {})[r.team_id] = r.body
     const tried = {}
     for (const p of progress) (tried[p.question_id] ||= {})[p.team_id] = p.tried || []
-    return { a, questions, teams, grid, tried, keys: Object.fromEntries(keys.map((k) => [k.question_id, k.correct])) }
+    return { a, questions, teams, grid, tried, openBy, keys: Object.fromEntries(keys.map((k) => [k.question_id, k.correct])) }
   }, [id])
-  useLive('projector', [{ table: 'team_progress' }, { table: 'appeals' }, { table: 'questions', filter: `assessment_id=eq.${id}` }], reload)
+  useLive('projector', [{ table: 'team_progress' }, { table: 'appeals' }, { table: 'open_answers' }, { table: 'questions', filter: `assessment_id=eq.${id}` }], reload)
   const [idx, setIdx] = useState(0)
   const [missedOnly, setMissedOnly] = useState(false)
   const [pending, setPending] = useState(null) // { id, reveal } shown immediately while saving
@@ -87,6 +91,21 @@ export default function Projector() {
       </div>
       {saveErr && <div className="proj-error">Couldn't save: {saveErr}</div>}
       <div className="proj-stem">{question.stem}</div>
+      {question.image_url && <img className="proj-img" src={question.image_url} alt="" />}
+      {question.kind === 'open' ? (
+        <>
+          {stage === 'answer' && question.model_answer && <div className="proj-answer proj-model">Model answer: {question.model_answer}</div>}
+          {stage === 'hidden'
+            ? <div className="proj-teams">{teams.map((t) => {
+                const has = d.openBy[question.id]?.[t.id] != null
+                return <div key={t.id} className={`proj-team ${has ? 'done' : ''}`}><div className="tn">{t.name}</div><div className="tv">{has ? '✓' : ''}</div></div>
+              })}</div>
+            : <div className="proj-open-grid">{teams.map((t) => {
+                const body = d.openBy[question.id]?.[t.id]
+                return <div key={t.id} className={`proj-open ${body ? '' : 'empty'}`}><div className="tn">{t.name}</div><div className="ob">{body || 'No answer yet'}</div></div>
+              })}</div>}
+        </>
+      ) : (<>
       <div className="proj-subhead">
         {stage === 'answer' && key != null && <span className="proj-answer">Answer: {letter(key)}</span>}
         {showChoices && !sim && maxTries > 1 && (
@@ -127,6 +146,7 @@ export default function Projector() {
             <div className="tn">{t.name}</div><div className="tv">{body}</div>{sub && <div className="tt">{sub}</div>}</div>
         })}
       </div>
+      </>)}
       <div className="proj-controls">
         <button onClick={() => setIdx(Math.max(0, idx - 1))} disabled={idx === 0}>←</button>
         <span>{Math.min(idx, order.length - 1) + 1} / {order.length}</span>

@@ -50,6 +50,7 @@ export default function IratForm({ assessment, questions, email, onSubmitted }) 
               </span>
             </div>
             <div className="stem">{qq.stem}</div>
+            {qq.image_url && <img className="q-img" src={qq.image_url} alt="" />}
             {qq.options.map((o, i) => (
               <div key={i} className={`alloc-row ${arr[i] > 0 ? 'has' : ''}`}>
                 <select className="alloc-select" value={arr[i]} aria-label={`Points for ${letter(i)}`}

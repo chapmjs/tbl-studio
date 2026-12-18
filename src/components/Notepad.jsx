@@ -8,7 +8,7 @@ import { toB64, fromB64 } from '../lib/format'
  * never overwrite each other), sent live over a Supabase broadcast channel, and
  * saved to the `notes` table a moment after typing stops.
  */
-export default function Notepad({ teamId, questionId, readOnly = false, placeholder }) {
+export default function Notepad({ teamId, questionId, readOnly = false, placeholder, label = 'Team notepad', onReady, rows = 6 }) {
   const ta = useRef(null)
   const [status, setStatus] = useState('connecting')
   const ctx = useRef(null)
@@ -76,6 +76,7 @@ export default function Notepad({ teamId, questionId, readOnly = false, placehol
     })()
 
     ctx.current = { doc, text }
+    onReady?.({ getText: () => text.toString(), save })
     return () => {
       alive = false
       clearTimeout(saveTimer)
@@ -102,8 +103,8 @@ export default function Notepad({ teamId, questionId, readOnly = false, placehol
 
   return (
     <div className="notepad">
-      <div className="notepad-head"><span>Team notepad</span><span className="muted small">{status}</span></div>
-      <textarea ref={ta} onInput={onInput} readOnly={readOnly} rows={6}
+      <div className="notepad-head"><span>{label}</span><span className="muted small">{status}</span></div>
+      <textarea ref={ta} onInput={onInput} readOnly={readOnly} rows={rows}
         placeholder={placeholder || 'Shared with your team in real time — work out the problem, show your reasoning…'} />
     </div>
   )

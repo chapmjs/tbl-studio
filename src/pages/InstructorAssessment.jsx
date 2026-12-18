@@ -11,7 +11,7 @@ export default function InstructorAssessment() {
     const a = await q(supabase.from('assessments').select('*, courses(name)').eq('id', id).single())
     const questions = await q(supabase.from('questions').select('*').eq('assessment_id', id).order('position'))
     const ids = questions.map((x) => x.id)
-    const [keys, teams, roster, subs, irat, appeals, grid, makeups] = await Promise.all([
+    const [keys, teams, roster, subs, irat, appeals, grid, makeups, openAnswers] = await Promise.all([
       ids.length ? q(supabase.from('answer_keys').select('*').in('question_id', ids)) : [],
       q(supabase.from('teams').select('*').eq('course_id', a.course_id).order('name')),
       q(supabase.from('enrollments').select('email, name, team_id').eq('course_id', a.course_id)),
@@ -20,13 +20,14 @@ export default function InstructorAssessment() {
       ids.length ? q(supabase.from('appeals').select('*').in('question_id', ids)) : [],
       rpc('team_question_scores', { p_assessment: id }),
       a.kind === 'rat' ? q(supabase.from('irat_makeups').select('*').eq('assessment_id', id)).catch(() => []) : [],
+      questions.some((x) => x.kind === 'open') ? q(supabase.from('open_answers').select('*').in('question_id', ids)).catch(() => []) : [],
     ])
-    return { a, questions, keys: Object.fromEntries(keys.map((k) => [k.question_id, k.correct])), teams, roster, subs, irat, appeals, grid, makeups }
+    return { a, questions, keys: Object.fromEntries(keys.map((k) => [k.question_id, k.correct])), teams, roster, subs, irat, appeals, grid, makeups, openAnswers }
   }, [id])
   useLive('instructor', [
     { table: 'assessments', filter: `id=eq.${id}` }, { table: 'team_progress' }, { table: 'team_attempts' },
     { table: 'appeals' }, { table: 'burns' }, { table: 'irat_submissions', filter: `assessment_id=eq.${id}` },
-    { table: 'irat_makeups', filter: `assessment_id=eq.${id}` },
+    { table: 'irat_makeups', filter: `assessment_id=eq.${id}` }, { table: 'open_answers' },
   ], reload)
 
   if (err) return <p className="error">{err}</p>
@@ -97,6 +98,7 @@ function CopyActivity({ d, onClose }) {
       if (questions.length) {
         const rows = await q(supabase.from('questions').insert(questions.map((x) => ({
           assessment_id: copy.id, position: x.position, stem: x.stem, options: x.options,
+          kind: x.kind || 'mc', image_url: x.image_url || null, model_answer: x.model_answer || null,
         }))).select())
         const byPos = Object.fromEntries(questions.map((x) => [x.position, x.id]))
         const ks = rows.filter((r) => keys[byPos[r.position]] != null)
@@ -147,7 +149,7 @@ function Controls({ d, reload }) {
   const steps = a.kind === 'rat'
     ? [['draft', 'Draft'], ['irat', 'Open iRAT'], ['trat', 'Start tRAT'], ['closed', 'Close']]
     : [['draft', 'Draft'], ['open', 'Open'], ['closed', 'Close']]
-  const missingKeys = d.questions.filter((x) => d.keys[x.id] == null).length
+  const missingKeys = d.questions.filter((x) => (x.kind || 'mc') === 'mc' && d.keys[x.id] == null).length
   return (
     <div className="card controls">
       <div className="inline">
@@ -188,30 +190,57 @@ function QuestionEditor({ d, reload }) {
   const { a, questions, keys } = d
   const [text, setText] = useState(() => questionsToText(questions, keys))
   const [msg, setMsg] = useState(null)
-  const parsed = useMemo(() => parseQuestions(text), [text])
+  const [uploading, setUploading] = useState(null)
+  const parsed = useMemo(() => parseQuestions(text, { allowOpen: a.kind === 'ae' }), [text, a.kind])
   const check = useMemo(() => keyCheck(parsed.questions), [parsed])
-  const hasWork = d.grid.some((g) => g.tries > 0) || d.subs.length > 0
-  const sameShape = parsed.questions.length === questions.length && parsed.questions.every((p, i) => p.options.length === questions[i].options.length)
+  const hasWork = d.grid.some((g) => g.tries > 0 || g.solved) || d.subs.length > 0
+  const sameShape = parsed.questions.length === questions.length &&
+    parsed.questions.every((p, i) => p.options.length === questions[i].options.length && p.kind === (questions[i].kind || 'mc'))
+  const row = (p) => ({ stem: p.stem, options: p.options, kind: p.kind, image_url: p.image || null, model_answer: p.model || null })
+
+  // Upload a picture and put an "Image:" line into question i's text.
+  const addImage = async (i, file) => {
+    if (!file) return
+    if (file.size > 5 * 1024 * 1024) { setMsg('Pictures must be under 5 MB.'); return }
+    setUploading(i); setMsg(null)
+    try {
+      const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '')
+      const path = `${a.course_id}/${crypto.randomUUID()}.${ext}`
+      const { error } = await supabase.storage.from('question-images').upload(path, file, { contentType: file.type, upsert: false })
+      if (error) throw new Error(error.message)
+      const url = supabase.storage.from('question-images').getPublicUrl(path).data.publicUrl
+      const lines = text.split('\n')
+      const p = parsed.questions[i]
+      if (p.imageLine != null) lines[p.imageLine] = `Image: ${url}`
+      else lines.splice(p.line + 1, 0, `Image: ${url}`)
+      setText(lines.join('\n'))
+    } catch (x) { setMsg(`Upload failed: ${x.message}`) } finally { setUploading(null) }
+  }
+  const removeImage = (i) => {
+    const lines = text.split('\n'); lines.splice(parsed.questions[i].imageLine, 1); setText(lines.join('\n'))
+  }
 
   const save = async () => {
     setMsg(null)
     if (parsed.errors.length) { setMsg(parsed.errors.join('; ')); return }
     try {
       if (hasWork) {
-        if (!sameShape) { setMsg('Students have already answered. You can fix wording or the key, but not add/remove questions or options.'); return }
-        const keyChanges = parsed.questions.filter((p, i) => p.correct !== keys[questions[i].id]).length
+        if (!sameShape) { setMsg('Students have already answered. You can fix wording, pictures or the key, but not add/remove questions or options.'); return }
+        const keyChanges = parsed.questions.filter((p, i) => p.kind === 'mc' && p.correct !== keys[questions[i].id]).length
         if (keyChanges && !confirm(`You're changing the answer key on ${keyChanges} question(s). Scores will recalculate; team feedback already shown can't be undone. Continue?`)) return
         for (let i = 0; i < questions.length; i++) {
           const p = parsed.questions[i]
-          await q(supabase.from('questions').update({ stem: p.stem, options: p.options }).eq('id', questions[i].id))
-          await q(supabase.from('answer_keys').upsert({ question_id: questions[i].id, correct: p.correct }))
+          await q(supabase.from('questions').update(row(p)).eq('id', questions[i].id))
+          if (p.kind === 'mc') await q(supabase.from('answer_keys').upsert({ question_id: questions[i].id, correct: p.correct }))
         }
       } else {
         if (questions.length) await q(supabase.from('questions').delete().eq('assessment_id', a.id))
         const rows = await q(supabase.from('questions').insert(parsed.questions.map((p, i) => ({
-          assessment_id: a.id, position: i + 1, stem: p.stem, options: p.options,
+          assessment_id: a.id, position: i + 1, ...row(p),
         }))).select())
-        await q(supabase.from('answer_keys').insert(rows.map((r) => ({ question_id: r.id, correct: parsed.questions[r.position - 1].correct }))))
+        const ks = rows.filter((r) => parsed.questions[r.position - 1].kind === 'mc')
+          .map((r) => ({ question_id: r.id, correct: parsed.questions[r.position - 1].correct }))
+        if (ks.length) await q(supabase.from('answer_keys').insert(ks))
       }
       setMsg('Saved.'); reload()
     } catch (x) { setMsg(x.message) }
@@ -223,16 +252,28 @@ function QuestionEditor({ d, reload }) {
       <p className="muted small">
         Paste questions as text: a numbered stem, then lettered options. Mark the correct option with <code>*</code> or
         add a line <code>Answer: C</code>. Questions can have 2–8 options; each is worth as many points as it has options.
+        {a.kind === 'ae' && <> A question with <b>no options</b> is open-response: teams write and submit an answer
+          (not scored). Add <code>Answer: …</code> under it for a model answer to show when you reveal.</>}
+        {' '}Use <b>📷 Add image</b> in the preview to attach a picture.
       </p>
       <div className="editor">
-        <textarea rows={18} value={text} onChange={(e) => setText(e.target.value)} placeholder={SAMPLE} spellCheck />
+        <textarea rows={18} value={text} onChange={(e) => setText(e.target.value)} placeholder={a.kind === 'ae' ? SAMPLE + SAMPLE_OPEN : SAMPLE} spellCheck />
         <div className="preview-q">
           {parsed.questions.length === 0 && <p className="muted">Preview appears here.</p>}
           {parsed.questions.map((p, i) => (
             <div key={i} className="pq">
               <b>{i + 1}.</b> {p.stem}
+              {p.kind === 'open' && <span className="tag-open">open response</span>}
               {check.longestSet.has(p) && <span className="tag-long" title="The correct answer is the longest option">longest</span>}
-              <ol type="A">{p.options.map((o, j) => <li key={j} className={p.correct === j ? 'right' : ''}>{o}</li>)}</ol>
+              {p.image && <div className="pq-img"><img src={p.image} alt="" /><button className="link small danger" onClick={() => removeImage(i)}>remove image</button></div>}
+              {p.kind === 'mc'
+                ? <ol type="A">{p.options.map((o, j) => <li key={j} className={p.correct === j ? 'right' : ''}>{o}</li>)}</ol>
+                : p.model && <div className="small model">Model answer: {p.model}</div>}
+              <label className="link small img-btn">
+                {uploading === i ? 'Uploading…' : p.image ? '📷 Replace image' : '📷 Add image'}
+                <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" hidden disabled={uploading != null}
+                  onChange={(e) => { addImage(i, e.target.files[0]); e.target.value = '' }} />
+              </label>
             </div>
           ))}
         </div>
@@ -266,6 +307,11 @@ function KeyCheck({ check }) {
     </div>
   )
 }
+
+const SAMPLE_OPEN = `
+
+3. Using the data in the table, what is the line's throughput? Show your work.
+Answer: 12 units per hour (station 2 is the bottleneck)`
 
 const SAMPLE = `1. Which factor most directly limits throughput in a serial process?
 A. The average activity time
@@ -381,13 +427,14 @@ function ReviewGrid({ d, reload }) {
             {rows.map(({ x, missed, answered, iratPct, teamPct }) => (
               <tr key={x.id} className={open === x.id ? 'sel' : ''} onClick={() => setOpen(open === x.id ? null : x.id)}>
                 <td><b>{x.position}</b></td>
-                <td>{keys[x.id] != null ? letter(keys[x.id]) : '?'}</td>
+                <td>{x.kind === 'open' ? <span className="muted small">open</span> : keys[x.id] != null ? letter(keys[x.id]) : '?'}</td>
                 {a.kind === 'rat' && <td>{pct(iratPct)}</td>}
                 <td>{pct(teamPct)}</td>
                 <td>{missed ? <b className="warn-text">{missed}/{answered}</b> : <span className="muted">0/{answered}</span>}</td>
                 {teams.map((t) => {
                   const c = cell(x.id, t.id)
                   if (!c || (!c.solved && !c.tries)) return <td key={t.id} className="c-empty">·</td>
+                  if (x.kind === 'open') return <td key={t.id} className="c-full" title="Answer submitted">✓</td>
                   const label = a.feedback === 'simultaneous' ? letter(c.first_choice) : `${c.points}`
                   const cls = !c.solved ? 'c-work' : c.points === c.max_points ? 'c-full' : c.points > 0 ? 'c-part' : 'c-zero'
                   return <td key={t.id} className={cls} title={`${c.tries} tries${c.burns ? ` · ${c.burns} burn` : ''}${c.appeal_status ? ` · appeal ${c.appeal_status}` : ''}`}>
@@ -407,6 +454,27 @@ function ReviewGrid({ d, reload }) {
 
 function QuestionDetail({ d, question, reload }) {
   const { teams, grid, keys, irat, a } = d
+  if (question.kind === 'open') {
+    const reset = async (tid) => {
+      if (!confirm('Erase this team\'s submitted answer so they can redo it?')) return
+      await rpc('reset_team_question', { p_question: question.id, p_team: tid }); reload()
+    }
+    return (
+      <div className="detail">
+        <p><b>{question.position}.</b> {question.stem}</p>
+        {question.model_answer && <p className="small ok">Model answer: {question.model_answer}</p>}
+        {teams.map((t) => {
+          const ans = d.openAnswers.find((x) => x.question_id === question.id && x.team_id === t.id)
+          return (
+            <div key={t.id} className="open-row small">
+              <b>{t.name}:</b> {ans ? <span style={{ whiteSpace: 'pre-wrap' }}>{ans.body}</span> : <span className="muted">no answer yet</span>}
+              {ans && <button className="link danger" onClick={() => reset(t.id)}>reset</button>}
+            </div>
+          )
+        })}
+      </div>
+    )
+  }
   const k = keys[question.id]
   const cells = grid.filter((g) => g.question_id === question.id)
   const first = question.options.map((_, i) => cells.filter((c) => c.first_choice === i).length)

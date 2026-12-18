@@ -4,47 +4,59 @@ export const letter = (i) => String.fromCharCode(65 + i)
  * Parse questions pasted as plain text. Format:
  *
  *   1. Which of the following ... ?
+ *   Image: https://...            (optional picture, any line of the question)
  *   A. first option
  *   *B. correct option            (a leading * marks the answer)
  *   C. third option
  *   Answer: B                     (optional alternative to the *)
  *
- * Questions are separated by a numbered line ("1." / "1)" / "Q1.") or a blank line
- * followed by a new stem. Options are lines starting with a letter and "." or ")".
+ *   2. Open question with no options (application exercises only)
+ *   Answer: model answer text     (optional; shown when you reveal)
+ *
+ * Questions start with a numbered line ("1." / "1)" / "Q1."). Options are lines
+ * starting with a letter and "." or ")". A question with no options is open-response.
  */
-export function parseQuestions(text) {
+export function parseQuestions(text, { allowOpen = true } = {}) {
   const lines = text.replace(/\r/g, '').split('\n')
   const out = []
-  let cur = null
   const errors = []
+  let cur = null
   const optRe = /^\s*(\*?)\s*\(?([A-Ha-h])[.)]\s+(.*)$/
-  const ansRe = /^\s*(answer|key|correct)\s*[:=]\s*([A-Ha-h])\s*$/i
+  const ansLetterRe = /^\s*(answer|key|correct)\s*[:=]\s*([A-Ha-h])\s*$/i
+  const ansTextRe = /^\s*(?:model\s+)?answer\s*[:=]\s*(.+)$/i
+  const imgRe = /^\s*image\s*:\s*(\S+)\s*$/i
   const numRe = /^\s*(?:Q(?:uestion)?\s*)?(\d+)\s*[.)]\s*(.*)$/i
   const flush = () => { if (cur) out.push(cur); cur = null }
 
-  for (const raw of lines) {
+  lines.forEach((raw, ln) => {
     const line = raw.trimEnd()
-    if (!line.trim()) { if (cur && cur.options.length) flush(); continue }
+    if (!line.trim()) return
     let m
-    if ((m = line.match(ansRe)) && cur) { cur.correct = m[2].toUpperCase().charCodeAt(0) - 65; continue }
-    if ((m = line.match(optRe)) && cur) {
+    if ((m = line.match(imgRe)) && cur) { cur.image = m[1]; cur.imageLine = ln; return }
+    if (cur && cur.options.length && (m = line.match(ansLetterRe))) { cur.correct = m[2].toUpperCase().charCodeAt(0) - 65; return }
+    if (cur && !cur.options.length && (m = line.match(ansTextRe))) { cur.model = (cur.model ? cur.model + '\n' : '') + m[1].trim(); return }
+    if ((m = line.match(optRe)) && cur && cur.model == null) {
       const idx = m[2].toUpperCase().charCodeAt(0) - 65
       if (idx === cur.options.length) {
         cur.options.push(m[3].trim())
         if (m[1] === '*') cur.correct = idx
-        continue
+        return
       }
     }
-    if ((m = line.match(numRe)) && (!cur || cur.options.length)) {
-      flush(); cur = { stem: m[2].trim(), options: [], correct: null }; continue
-    }
-    if (!cur) { cur = { stem: line.trim(), options: [], correct: null }; continue }
-    if (cur.options.length === 0) cur.stem += '\n' + line.trim()
+    if ((m = line.match(numRe))) { flush(); cur = { stem: m[2].trim(), options: [], correct: null, line: ln }; return }
+    if (!cur) { cur = { stem: line.trim(), options: [], correct: null, line: ln }; return }
+    if (cur.model != null) cur.model += '\n' + line.trim()
+    else if (cur.options.length === 0) cur.stem += '\n' + line.trim()
     else cur.options[cur.options.length - 1] += ' ' + line.trim()
-  }
+  })
   flush()
   out.forEach((qq, i) => {
-    if (qq.options.length < 2) errors.push(`Question ${i + 1} has fewer than 2 options`)
+    qq.kind = qq.options.length === 0 ? 'open' : 'mc'
+    if (qq.kind === 'open') {
+      if (!allowOpen) errors.push(`Question ${i + 1} has no options — RATs need lettered options (open questions are for application exercises)`)
+      return
+    }
+    if (qq.options.length < 2) errors.push(`Question ${i + 1} has only one option`)
     if (qq.options.length > 8) errors.push(`Question ${i + 1} has more than 8 options`)
     if (qq.correct == null) errors.push(`Question ${i + 1} has no answer marked (use * or "Answer: X")`)
     else if (qq.correct >= qq.options.length) errors.push(`Question ${i + 1}: answer ${letter(qq.correct)} is not one of its options`)
@@ -55,7 +67,9 @@ export function parseQuestions(text) {
 export function questionsToText(questions, keys) {
   return questions.map((qq, i) => {
     const k = keys[qq.id]
-    return `${i + 1}. ${qq.stem}\n` + qq.options.map((o, j) => `${k === j ? '*' : ''}${letter(j)}. ${o}`).join('\n')
+    const img = qq.image_url ? `\nImage: ${qq.image_url}` : ''
+    if ((qq.kind || 'mc') === 'open') return `${i + 1}. ${qq.stem}${img}` + (qq.model_answer ? `\nAnswer: ${qq.model_answer}` : '')
+    return `${i + 1}. ${qq.stem}${img}\n` + qq.options.map((o, j) => `${k === j ? '*' : ''}${letter(j)}. ${o}`).join('\n')
   }).join('\n\n')
 }
 
@@ -106,7 +120,7 @@ export const fromB64 = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0
  * and are correct answers spread evenly across letters?
  */
 export function keyCheck(questions) {
-  const withKey = questions.filter((qq) => qq.correct != null && qq.correct < qq.options.length)
+  const withKey = questions.filter((qq) => qq.options.length > 1 && qq.correct != null && qq.correct < qq.options.length)
   const isLongest = (qq) => {
     const lens = qq.options.map((o) => o.trim().length)
     const max = Math.max(...lens)

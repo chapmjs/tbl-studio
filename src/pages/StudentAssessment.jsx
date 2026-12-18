@@ -75,7 +75,7 @@ const phase = (a) => a.status === 'closed' ? 'closed'
 function useTeamData(a, questions, team, active = true) {
   const [data, , reload] = useLoad(async () => {
     const ids = questions.map((x) => x.id)
-    const [members, picks, progress, attempts, burns, appeals, keys] = await Promise.all([
+    const [members, picks, progress, attempts, burns, appeals, keys, openRows] = await Promise.all([
       q(supabase.from('enrollments').select('email, name').eq('team_id', team.id).order('name')),
       q(supabase.from('team_picks').select('*').eq('team_id', team.id).in('question_id', ids)),
       q(supabase.from('team_progress').select('*').eq('team_id', team.id).in('question_id', ids)),
@@ -83,18 +83,22 @@ function useTeamData(a, questions, team, active = true) {
       q(supabase.from('burns').select('*').eq('team_id', team.id).in('question_id', ids)),
       q(supabase.from('appeals').select('*').eq('team_id', team.id).in('question_id', ids)),
       q(supabase.from('answer_keys').select('*').in('question_id', ids)),
+      questions.some((x) => x.kind === 'open')
+        ? q(supabase.from('open_answers').select('*').eq('team_id', team.id).in('question_id', ids)).catch(() => [])
+        : [],
     ])
     const spreadRows = a.kind === 'rat' ? await rpc('team_irat_spread', { p_assessment: a.id }).catch(() => []) : []
     const spread = {}
     for (const r of spreadRows || []) (spread[r.question_id] ||= { total: r.total, pts: {} }).pts[r.option_index] = r.points
     return {
       members, picks, attempts, burns, appeals, spread,
+      openAnswers: Object.fromEntries(openRows.map((r) => [r.question_id, r])),
       progress: Object.fromEntries(progress.map((p) => [p.question_id, p])),
       keys: Object.fromEntries(keys.map((k) => [k.question_id, k.correct])),
     }
   }, [team.id, questions.map((x) => x.id + x.reveal).join()])
   const f = `team_id=eq.${team.id}`
-  useLive(`team-${team.id}`, ['team_picks', 'team_progress', 'team_attempts', 'burns', 'appeals'].map((table) => ({ table, filter: f })), reload, active)
+  useLive(`team-${team.id}`, ['team_picks', 'team_progress', 'team_attempts', 'burns', 'appeals', 'open_answers'].map((table) => ({ table, filter: f })), reload, active)
   return data ? { ...data, reload } : null
 }
 
@@ -289,7 +293,7 @@ function Results({ a, questions, team, email }) {
             return (
               <tr key={x.id}>
                 <td>{x.position}</td>
-                <td>{k != null ? letter(k) : '—'}</td>
+                <td>{x.kind === 'open' ? <span className="muted">open</span> : k != null ? letter(k) : '—'}</td>
                 {a.kind === 'rat' && <td>{al ? `${al[k] ?? 0}/${x.options.length}` : '—'}</td>}
                 <td>{g ? `${g.points}/${g.max_points}` : '—'}</td>
                 <td>{g?.appeal_status === 'approved' ? 'approved ✓' : g?.appeal_status === 'submitted' ? 'under review' : g?.appeal_status || ''}</td>

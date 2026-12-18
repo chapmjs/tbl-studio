@@ -13,6 +13,10 @@ await db.exec(`
   create function auth.jwt() returns jsonb language sql stable as
     $$ select jsonb_build_object('email', current_setting('test.email', true)) $$;
   create publication supabase_realtime;
+  create schema storage;
+  create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
+  create table storage.objects (id uuid default gen_random_uuid(), bucket_id text, name text);
+  alter table storage.objects enable row level security;
   grant usage on schema public, auth to authenticated;
   grant execute on function auth.jwt() to authenticated;
   alter default privileges in schema public grant all on tables to authenticated;
@@ -164,6 +168,22 @@ await as(I, `update questions set reveal='answer' where id=$1`, [aq]);
 ok((await as(S[0], `select * from answer_keys where question_id=$1`, [aq])).rows.length === 1, 'key visible after reveal');
 const aeg = (await as(I, `select * from team_question_scores($1)`, [ae])).rows;
 ok(aeg.find(g => g.team_id === t1).points === 3 && aeg.find(g => g.team_id === t2).points === 0, 'AE scores 3 / 0');
+
+console.log('Open questions & images');
+await expectError(I, `insert into questions(assessment_id,position,stem,options,kind) values ($1,9,'Explain',array[]::text[],'open')`, [rat], /only be used in application exercises/, 'open questions not allowed in a RAT');
+await expectError(I, `insert into questions(assessment_id,position,stem,options,kind) values ($1,9,'x',array['a'],'mc')`, [ae], /check/, 'MC still needs 2+ options');
+const oq = (await as(I, `insert into questions(assessment_id,position,stem,options,kind,image_url,model_answer) values ($1,2,'Compute the throughput',array[]::text[],'open','https://x/y.png','12 units/hr') returning id`, [ae])).rows[0].id;
+await expectError(S[0], `select submit_open_answer($1,'  ')`, [oq], /Write your team/, 'empty answer rejected');
+await as(S[0], `select submit_open_answer($1,'About 12 per hour because the bottleneck is station 2')`, [oq]);
+await expectError(S[1], `select submit_open_answer($1,'different')`, [oq], /already submitted/, 'one answer per team');
+ok((await as(S[1], `select * from open_answers where question_id=$1`, [oq])).rows.length === 1, 'teammate sees the submitted answer');
+ok((await as(S[2], `select * from open_answers where question_id=$1`, [oq])).rows.length === 0, 'other team cannot see it');
+ok((await as(S[1], `select solved from team_progress where question_id=$1`, [oq])).rows[0].solved === true, 'open answer marks the question done');
+const g7 = (await as(I, `select * from team_question_scores($1)`, [ae])).rows.find((g) => g.question_id === oq && g.team_id === t1);
+ok(g7.points === 0 && g7.max_points === 0, 'open questions add no points');
+await as(I, `select reset_team_question($1,$2)`, [oq, t1]);
+ok((await as(I, `select * from open_answers where question_id=$1`, [oq])).rows.length === 0, 'reset clears the open answer');
+ok((await db.query(`select public from storage.buckets where id='question-images'`)).rows[0]?.public === true, 'image bucket created');
 
 console.log('Notes');
 await as(S[0], `insert into notes(question_id,team_id,doc,plain) values ($1,$2,'','hi')`, [aq, t1]);

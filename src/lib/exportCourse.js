@@ -40,6 +40,7 @@ export async function exportCourse(course, onProgress = () => {}) {
     appeals: [['Activity', 'Q', 'Team', 'Status', 'Appeal', 'Instructor note', 'Submitted by', 'Updated']],
     peer: [['Activity', 'Reviewer', 'Reviewer email', 'Reviewee', 'Reviewee email', 'Team', 'Prepared', 'Contributed', 'Comment to teammate', 'Private comment', 'Submitted']],
     notes: [['Activity', 'Q', 'Team', 'Notepad text', 'Updated']],
+    open: [['Activity', 'Q', 'Team', 'Answer', 'Submitted by', 'Submitted']],
   }
 
   for (const [i, a] of acts.entries()) {
@@ -48,7 +49,7 @@ export async function exportCourse(course, onProgress = () => {}) {
     if (!qs.length) continue
     const ids = qs.map((x) => x.id)
     const pos = Object.fromEntries(qs.map((x) => [x.id, x.position]))
-    const [keys, irat, attempts, appeals, notes, peer, grid, scores] = await Promise.all([
+    const [keys, irat, attempts, appeals, notes, peer, grid, scores, openAns] = await Promise.all([
       all(() => supabase.from('answer_keys').select('*').in('question_id', ids)),
       a.kind === 'rat' ? all(() => supabase.from('irat_responses').select('*').eq('assessment_id', a.id).order('email')) : [],
       all(() => supabase.from('team_attempts').select('*').in('question_id', ids).order('id')),
@@ -57,11 +58,12 @@ export async function exportCourse(course, onProgress = () => {}) {
       all(() => supabase.from('peer_reviews').select('*').eq('assessment_id', a.id)).catch(() => []),
       rpc('team_question_scores', { p_assessment: a.id }),
       rpc('assessment_scores', { p_assessment: a.id }),
+      qs.some((x) => x.kind === 'open') ? all(() => supabase.from('open_answers').select('*').in('question_id', ids)).catch(() => []) : [],
     ])
     const key = Object.fromEntries(keys.map((k) => [k.question_id, k.correct]))
 
-    qs.forEach((x) => files.questions.push([a.title, x.position, x.stem, x.options.length,
-      key[x.id] != null ? letter(key[x.id]) : '', ...x.options]))
+    qs.forEach((x) => files.questions.push([a.title, x.position, x.stem, x.kind === 'open' ? 'open' : x.options.length,
+      x.kind === 'open' ? (x.model_answer || '') : key[x.id] != null ? letter(key[x.id]) : '', ...x.options]))
     irat.forEach((r) => {
       const qq = qs.find((x) => x.id === r.question_id)
       files.irat.push([a.title, pos[r.question_id], nm(r.email), r.email, tm(r.email),
@@ -81,6 +83,7 @@ export async function exportCourse(course, onProgress = () => {}) {
       p.instructor_note || '', p.updated_by, p.updated_at]))
     peer.forEach((p) => files.peer.push([a.title, nm(p.reviewer), p.reviewer, nm(p.reviewee), p.reviewee, teamName[p.team_id],
       p.prepared, p.contributed, p.comment_peer, p.comment_instructor, p.submitted_at]))
+    openAns.forEach((o) => files.open.push([a.title, pos[o.question_id], teamName[o.team_id], o.body, o.submitted_by, o.submitted_at]))
     notes.filter((n) => n.plain.trim()).forEach((n) => files.notes.push([a.title, pos[n.question_id], teamName[n.team_id], n.plain, n.updated_at]))
   }
 
@@ -98,6 +101,7 @@ export async function exportCourse(course, onProgress = () => {}) {
   zip.file('appeals.csv', csv(files.appeals))
   zip.file('peer_reviews.csv', csv(files.peer))
   zip.file('team_notes.csv', csv(files.notes))
+  zip.file('open_answers.csv', csv(files.open))
   zip.file('README.txt', README(course, stamp))
   const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' })
   const a = document.createElement('a')
@@ -121,4 +125,5 @@ team_attempts.csv        Every team answer confirmation, in order, with who conf
 appeals.csv              Appeal text and your decisions.
 peer_reviews.csv         Every peer rating and comment, with reviewer names.
 team_notes.csv           Final text of each team notepad.
+open_answers.csv         Teams' submitted answers to open-response questions.
 `

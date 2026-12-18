@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { rpc } from '../lib/supabase'
 import { letter } from '../lib/format'
 import Notepad from './Notepad'
@@ -11,7 +11,53 @@ import Notepad from './Notepad'
  * at once and lets the team retry for one fewer point; simultaneous mode locks
  * the answer until the instructor reveals it.
  */
-export default function TeamQuestion({ question, assessment, team, data, me, present, showNotepad }) {
+export default function TeamQuestion(props) {
+  if ((props.question.kind || 'mc') === 'open') return <OpenQuestion {...props} />
+  return <ChoiceQuestion {...props} />
+}
+
+/** Open-response question: the team drafts in a shared box and one person submits it. */
+function OpenQuestion({ question, assessment, team, data }) {
+  const answer = data.openAnswers?.[question.id]
+  const api = useRef(null)
+  const [err, setErr] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const submit = async () => {
+    const body = api.current?.getText() || ''
+    if (!body.trim()) { setErr('Write your team\'s answer in the box first.'); return }
+    if (!confirm('Submit this as your team\'s answer? Nobody on your team can change it afterward.')) return
+    setBusy(true); setErr(null)
+    try { await api.current?.save(); await rpc('submit_open_answer', { p_question: question.id, p_body: body }); data.reload() }
+    catch (x) { setErr(x.message) } finally { setBusy(false) }
+  }
+  const revealed = question.reveal === 'answer' && question.model_answer
+  return (
+    <div className="card question team">
+      <div className="qhead">
+        <span className="qnum">{question.position}</span>
+        <span className="pts">{answer ? 'Submitted ✓' : 'Open response · not scored'}</span>
+      </div>
+      <div className="stem">{question.stem}</div>
+      {question.image_url && <img className="q-img" src={question.image_url} alt="" />}
+      {answer ? (
+        <div className="open-done">
+          <div className="small muted">Your team's answer (submitted by {data.members.find((m) => m.email === answer.submitted_by)?.name || answer.submitted_by}):</div>
+          <div className="open-body">{answer.body}</div>
+        </div>
+      ) : (
+        <>
+          <Notepad teamId={team.id} questionId={question.id} label="Your team's answer — everyone can type here" rows={8}
+            placeholder="Work it out together. Show your reasoning; when you agree, one person submits." onReady={(x) => { api.current = x }} />
+          <div className="inline"><button className="primary" disabled={busy} onClick={submit}>Submit team answer</button></div>
+        </>
+      )}
+      {revealed && <div className="flash-msg right">Model answer: {question.model_answer}</div>}
+      {err && <p className="error">{err}</p>}
+    </div>
+  )
+}
+
+function ChoiceQuestion({ question, assessment, team, data, me, present, showNotepad }) {
   const { members, picks, progress, attempts, burns, keys, spread } = data
   const sp = spread?.[question.id]
   const n = question.options.length
@@ -71,6 +117,7 @@ export default function TeamQuestion({ question, assessment, team, data, me, pre
         {simultaneous && done && revealedKey == null && <span className="pts">Locked in — waiting for reveal</span>}
       </div>
       <div className="stem">{question.stem}</div>
+      {question.image_url && <img className="q-img" src={question.image_url} alt="" />}
       <div className="options">
         {question.options.map((o, i) => {
           const isWrong = wrong.has(i) || (simultaneous && revealedKey != null && tried[0] === i && i !== revealedKey)
