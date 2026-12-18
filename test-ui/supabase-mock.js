@@ -2,6 +2,7 @@
 const email = localStorage.getItem('mockEmail') || 'a@byui.edu'
 const T = { t1: { id: 't1', name: 'Team 1' }, t2: { id: 't2', name: 'Team 2' }, t3: { id: 't3', name: 'Team 3' } }
 const db = {
+  get team_drafts() { return JSON.parse(localStorage.getItem('mockDrafts') || '[]') },
   courses: [{ id: 'c1', name: 'SCM 461', term: 'Winter 2027' }],
   course_instructors: [{ course_id: 'c1', email: 'prof@byui.edu', courses: { id: 'c1', name: 'SCM 461', term: 'Winter 2027' } }, { course_id: 'c2', email: 'prof@byui.edu', courses: { id: 'c2', name: 'SCM 361', term: 'Winter 2027' } }],
   teams: Object.values(T).map((t) => ({ ...t, course_id: 'c1' })),
@@ -92,7 +93,10 @@ class Query {
 }
 const chan = () => {
   const subs = []
-  const c = { on: (type, _f, cb) => { if (type === 'presence') subs.push(cb); return c },
+  const c = { on: (type, f, cb) => {
+      if (type === 'presence') subs.push(cb)
+      if (type === 'postgres_changes' && f?.table === 'team_drafts') addEventListener('storage', (e) => { if (e.key === 'mockDrafts') cb() })
+      return c },
     subscribe: (cb) => { setTimeout(() => { cb?.('SUBSCRIBED'); subs.forEach((f) => f()) }, 0); return c }, send: () => {}, track: async () => {},
     presenceState: () => JSON.parse(localStorage.getItem('mockPresent') || '{}') }
   return c
@@ -121,6 +125,15 @@ export async function rpc(name, args) {
     { assessment_id: 'a1', title: 'Chapter 3 RAT', n: 3, prepared: 4.3, contributed: 3.7, comments: ['Great prep on Little\'s Law', 'Speak up more in discussion'] },
     { assessment_id: 'a2', title: 'Process flow AE', n: 1, prepared: null, contributed: null, comments: [] }]
   if (name === 'peer_eval_open') return true
+  if (name === 'save_team_draft' || name === 'take_team_drive') {
+    const all = db.team_drafts
+    let d = all.find((r) => r.question_id === args.p_question && r.team_id === 't1')
+    if (name === 'save_team_draft' && d && d.driver !== email) throw new Error(`${d.driver} is driving. Click Take over to drive.`)
+    if (!d) { d = { question_id: args.p_question, team_id: 't1' }; all.push(d) }
+    d.driver = email; d.updated_at = new Date().toISOString()
+    if (name === 'save_team_draft') Object.assign(d, { model: args.p_model, alg: args.p_alg, mode: args.p_mode })
+    localStorage.setItem('mockDrafts', JSON.stringify(all)); return null
+  }
   if (name === 'submit_team_model') {
     const row = { question_id: args.p_question, team_id: 't1', model: args.p_model, result: args.p_result, submitted_by: email }
     const saved = JSON.parse(localStorage.getItem('mockTeamModels') || '[]'); saved.push(row); localStorage.setItem('mockTeamModels', JSON.stringify(saved))

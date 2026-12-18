@@ -296,6 +296,21 @@ await as(I, `update questions set reveal='answer' where id=$1`, [tm]);
 ok((await as(S[0], `select * from model_keys where question_id=$1`, [tm])).rows.length === 1, 'App Ex key readable after the reveal');
 await expectError(S[0], `insert into model_keys values ($1,'max','optimal',1,'{}'::jsonb)`, [q1], /permission|denied|policy/i, 'students cannot write keys');
 
+console.log('Follow the driver');
+await as(I, `update questions set reveal='hidden' where id=$1`, [tm]);
+await as(S[0], `select save_team_draft($1,'{"sense":"max","vars":[]}'::jsonb,'max: 400K','alg')`, [tm]);
+let dr = (await as(S[1], `select * from team_drafts where question_id=$1`, [tm])).rows[0];
+ok(dr?.driver === S[0] && dr.alg === 'max: 400K', 'the first editor becomes the driver; a teammate sees the draft');
+await expectError(S[1], `select save_team_draft($1,'{}'::jsonb,'x','alg')`, [tm], /Ann is driving/, 'a follower cannot overwrite the driver');
+ok((await as(S[2], `select * from team_drafts`)).rows.length === 0, 'another team cannot see the draft');
+await as(S[1], `select take_team_drive($1)`, [tm]);
+await as(S[1], `select save_team_draft($1,'{"sense":"max","vars":[]}'::jsonb,'max: 400K + 500P','alg')`, [tm]);
+dr = (await as(S[0], `select * from team_drafts where question_id=$1`, [tm])).rows[0];
+ok(dr.driver === S[1] && dr.alg === 'max: 400K + 500P', 'take over: the new driver saves and the old one follows');
+await expectError(S[0], `insert into team_drafts(question_id,team_id,driver) values ($1,$2,$3)`, [tm, t1, S[0]], /permission|denied/i, 'students cannot write drafts directly');
+await as(I, `select reset_team_question($1,$2)`, [tm, t1]);
+ok((await as(S[0], `select * from team_drafts where question_id=$1`, [tm])).rows.length === 0, 'reset clears the draft');
+
 console.log('Archiving');
 await as(I, `update assessments set archived_at=now() where id=$1`, [ae]);
 ok((await as(S[0], `select * from assessments where id=$1`, [ae])).rows.length === 0, 'archived activity hidden from students');
