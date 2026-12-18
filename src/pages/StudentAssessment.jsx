@@ -77,7 +77,7 @@ const phase = (a) => a.kind === 'hw' ? (a.status === 'closed' ? 'closed' : 'Home
 function useTeamData(a, questions, team, active = true) {
   const [data, , reload] = useLoad(async () => {
     const ids = questions.map((x) => x.id)
-    const [members, picks, progress, attempts, burns, appeals, keys, openRows, modelRows] = await Promise.all([
+    const [members, picks, progress, attempts, burns, appeals, keys, openRows, modelRows, modelKeyRows] = await Promise.all([
       q(supabase.from('enrollments').select('email, name').eq('team_id', team.id).order('name')),
       q(supabase.from('team_picks').select('*').eq('team_id', team.id).in('question_id', ids)),
       q(supabase.from('team_progress').select('*').eq('team_id', team.id).in('question_id', ids)),
@@ -91,6 +91,9 @@ function useTeamData(a, questions, team, active = true) {
       questions.some((x) => x.kind === 'model')
         ? q(supabase.from('team_models').select('*').eq('team_id', team.id).in('question_id', ids)).catch(() => [])
         : [],
+      questions.some((x) => x.kind === 'model' && x.reveal === 'answer')
+        ? q(supabase.from('model_keys').select('*').in('question_id', ids)).catch(() => [])
+        : [],
     ])
     const spreadRows = a.kind === 'rat' ? await rpc('team_irat_spread', { p_assessment: a.id }).catch(() => []) : []
     const spread = {}
@@ -99,6 +102,7 @@ function useTeamData(a, questions, team, active = true) {
       members, picks, attempts, burns, appeals, spread,
       openAnswers: Object.fromEntries(openRows.map((r) => [r.question_id, r])),
       teamModels: Object.fromEntries(modelRows.map((r) => [r.question_id, r])),
+      modelKeys: Object.fromEntries(modelKeyRows.map((r) => [r.question_id, r])),
       progress: Object.fromEntries(progress.map((p) => [p.question_id, p])),
       keys: Object.fromEntries(keys.map((k) => [k.question_id, k.correct])),
     }

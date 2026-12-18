@@ -2,7 +2,7 @@
 // and one person submits it for the team. Locked once submitted; shown side by side on the projector.
 import { useEffect, useRef, useState } from 'react'
 import { rpc } from '../lib/supabase'
-import { MODELER_URL, MODELER_ORIGIN, summarize, num, openInModeler, STATUS_WORD } from '../lib/modeler'
+import { MODELER_URL, MODELER_ORIGIN, summarize, num, openInModeler, STATUS_WORD, matchesKey } from '../lib/modeler'
 import RichStem from './RichStem'
 
 /** The result of one model: objective, plan and binding constraints. */
@@ -43,7 +43,9 @@ export default function TeamModel({ question, team, data }) {
     return () => removeEventListener('message', onMsg)
   }, [sub, ctx, question.id, data])
 
-  const revealed = question.reveal === 'answer' && question.model_answer
+  const k = question.reveal === 'answer' ? data.modelKeys?.[question.id] : null
+  const revealed = question.reveal === 'answer' && (question.model_answer || k)
+  const keyRes = k ? (() => { try { return summarize(k.model) } catch { return null } })() : null
   const by = sub && (data.members.find((m) => m.email === sub.submitted_by)?.name || sub.submitted_by)
   return (
     <div className="card question team">
@@ -66,7 +68,13 @@ export default function TeamModel({ question, team, data }) {
             style={{ width: '100%', height: '1100px', border: '1px solid var(--line)', borderRadius: 8, background: '#fff' }} />
         </>
       )}
-      {revealed && <div className="flash-msg right model-reveal"><div>Model answer</div><RichStem stem={question.model_answer} className="stem" /></div>}
+      {revealed && <div className="flash-msg right model-reveal"><div>Answer</div>
+        {keyRes && <>
+          <ModelResult result={keyRes} />
+          {sub && <div className="small">{matchesKey(sub.result, k) ? 'Your team\'s model matches the key ✓' : 'Your team\'s model differs from the key'}</div>}
+          <button className="link small" onClick={() => openInModeler(k.model, `Key for question ${question.position}`)}>Open the key in the modeler ↗</button>
+        </>}
+        {question.model_answer && <RichStem stem={question.model_answer} className="stem" />}</div>}
       {err && <p className="error">{err}</p>}
     </div>
   )

@@ -27,3 +27,19 @@ export function openInModeler(model, name) {
 }
 
 export const STATUS_WORD = { optimal: 'Optimal', infeasible: 'Infeasible: no plan meets every constraint', unbounded: 'Unbounded: the objective can improve forever' }
+
+/** Read a model file exported from the modeler and turn it into a model_keys row for a question. */
+export async function keyRowFromFile(file, questionId) {
+  let m
+  try { m = JSON.parse(await file.text()) } catch { throw new Error('That file isn\'t a model file from the modeler') }
+  const r = summarize(m)
+  if (!['optimal', 'infeasible', 'unbounded'].includes(r.status)) throw new Error(`The key model didn't solve (${r.status})`)
+  return { question_id: questionId, sense: m.sense, status: r.status, value: r.value, model: m }
+}
+
+/** Same result as the key: same status, and the same objective value to within 0.01%. */
+export function matchesKey(result, key) {
+  if (!result || !key) return false
+  if (result.status !== key.status) return false
+  return key.status !== 'optimal' || Math.abs(Number(result.value) - Number(key.value)) <= 1e-4 * Math.max(1, Math.abs(Number(key.value)))
+}

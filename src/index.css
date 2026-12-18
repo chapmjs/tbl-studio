@@ -281,3 +281,14 @@ details.archived summary { cursor: pointer; } details.card.archived .list-item {
 .proj-open .model-result .mr-value { font-size: 2rem; }
 .proj-open .model-result .mr-plan { font-size: 1.2rem; }
 .proj-open .model-result .mr-bind { font-size: 1rem; color: #9aa3b5; }
+.proj-key { display: flex; align-items: center; gap: 1.5rem; flex-wrap: wrap; margin: .3rem 0 .5rem; }
+.proj-key button, .proj-modeler-head button { font-size: 1rem; padding: .3rem .8rem; border-radius: 8px; }
+.proj-open.clickable { cursor: pointer; }
+.proj-open.clickable:hover, .proj-open.sel { border-color: #7aa7ff; }
+.proj-match { color: #7fd69b; font-size: .95rem; }
+.proj-nomatch { color: #f0a070; font-size: .95rem; }
+.proj-hint { color: #9aa3b5; font-size: .95rem; margin-top: .6rem; }
+.proj-modeler { margin-top: 1rem; }
+.proj-modeler-head { display: flex; justify-content: space-between; align-items: center; font-size: 1.1rem; color: #cfd6e4; margin-bottom: .4rem; }
+.proj-modeler { margin-bottom: 90px; }
+.proj-answer .model-result .mr-bind { color: #d7f5df; }
