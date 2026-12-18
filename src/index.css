@@ -193,3 +193,6 @@ details.archived summary { cursor: pointer; } details.card.archived .list-item {
 .step-label { font-size: .8rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--accent); margin: 1.2rem 0 .4rem; }
 .peer-label { min-width: 270px; }
 .scale-legend { max-width: 250px; margin-left: calc(270px + 1rem); }
+.badge.makeup { background: var(--warn-soft); color: var(--warn); }
+.makeups { margin-top: .8rem; border-top: 1px solid var(--line); padding-top: .6rem; }
+.makeups input[type=datetime-local] { padding: .25rem .4rem; font-size: .85rem; }

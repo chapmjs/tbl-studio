@@ -21,19 +21,35 @@ export default function StudentAssessment() {
     const submitted = a.kind === 'rat'
       ? (await q(supabase.from('irat_submissions').select('submitted_at').eq('assessment_id', id).eq('email', email))).length > 0
       : false
-    return { a, questions, team: me?.teams || null, submitted }
+    const makeup = a.kind === 'rat' && !submitted
+      ? (await q(supabase.from('irat_makeups').select('*').eq('assessment_id', id).eq('email', email)).catch(() => []))[0] || null
+      : null
+    const makeupOpen = Boolean(makeup && (!makeup.until || new Date(makeup.until) > new Date()))
+    return { a, questions, team: me?.teams || null, submitted, makeup, makeupOpen }
   }, [id, email])
   useLive('assessment', [
     { table: 'assessments', filter: `id=eq.${id}` },
     { table: 'questions', filter: `assessment_id=eq.${id}` },
+    { table: 'irat_makeups', filter: `assessment_id=eq.${id}` },
   ], reload)
 
   if (err) return <p className="error">{err}</p>
   if (!base) return <p className="muted">Loading…</p>
-  const { a, questions, team, submitted } = base
+  const { a, questions, team, submitted, makeup, makeupOpen } = base
 
   let body
-  if (a.status === 'closed' || a.scores_released) body = <Results a={a} questions={questions} team={team} email={email} />
+  if (makeupOpen && a.status !== 'irat') {
+    body = (
+      <>
+        <div className="card warn">
+          <b>Makeup iRAT.</b> Your instructor reopened this iRAT for you
+          {makeup.until ? <> until <b>{new Date(makeup.until).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</b></> : ''}.
+          Take it on your own, without notes from your team. Team results and answers stay hidden until you submit.
+        </div>
+        <IratForm assessment={a} questions={questions} email={email} onSubmitted={reload} />
+      </>
+    )
+  } else if (a.status === 'closed' || a.scores_released) body = <Results a={a} questions={questions} team={team} email={email} />
   else if (a.kind === 'rat' && a.status === 'irat') {
     body = submitted
       ? <div className="card center-text"><h2>iRAT submitted ✓</h2><p className="muted">Wait for your instructor to start the team test. This page will update on its own.</p></div>
@@ -46,7 +62,7 @@ export default function StudentAssessment() {
   return (
     <div>
       <div className="crumbs"><Link to={`/c/${a.course_id}`}>{a.courses?.name}</Link></div>
-      <h1>{a.title} <span className="muted small">{phase(a)}</span></h1>
+      <h1>{a.title} <span className="muted small">{makeupOpen && a.status !== 'irat' ? 'Makeup iRAT' : phase(a)}</span></h1>
       {body}
     </div>
   )

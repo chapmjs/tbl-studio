@@ -11,7 +11,7 @@ export default function InstructorAssessment() {
     const a = await q(supabase.from('assessments').select('*, courses(name)').eq('id', id).single())
     const questions = await q(supabase.from('questions').select('*').eq('assessment_id', id).order('position'))
     const ids = questions.map((x) => x.id)
-    const [keys, teams, roster, subs, irat, appeals, grid] = await Promise.all([
+    const [keys, teams, roster, subs, irat, appeals, grid, makeups] = await Promise.all([
       ids.length ? q(supabase.from('answer_keys').select('*').in('question_id', ids)) : [],
       q(supabase.from('teams').select('*').eq('course_id', a.course_id).order('name')),
       q(supabase.from('enrollments').select('email, name, team_id').eq('course_id', a.course_id)),
@@ -19,12 +19,14 @@ export default function InstructorAssessment() {
       q(supabase.from('irat_responses').select('question_id, allocation').eq('assessment_id', id)),
       ids.length ? q(supabase.from('appeals').select('*').in('question_id', ids)) : [],
       rpc('team_question_scores', { p_assessment: id }),
+      a.kind === 'rat' ? q(supabase.from('irat_makeups').select('*').eq('assessment_id', id)).catch(() => []) : [],
     ])
-    return { a, questions, keys: Object.fromEntries(keys.map((k) => [k.question_id, k.correct])), teams, roster, subs, irat, appeals, grid }
+    return { a, questions, keys: Object.fromEntries(keys.map((k) => [k.question_id, k.correct])), teams, roster, subs, irat, appeals, grid, makeups }
   }, [id])
   useLive('instructor', [
     { table: 'assessments', filter: `id=eq.${id}` }, { table: 'team_progress' }, { table: 'team_attempts' },
     { table: 'appeals' }, { table: 'burns' }, { table: 'irat_submissions', filter: `assessment_id=eq.${id}` },
+    { table: 'irat_makeups', filter: `assessment_id=eq.${id}` },
   ], reload)
 
   if (err) return <p className="error">{err}</p>
@@ -39,7 +41,7 @@ export default function InstructorAssessment() {
       <Controls d={d} reload={reload} />
       {(!live || d.questions.length === 0) && <QuestionEditor d={d} reload={reload} />}
       {live && <>
-        {a.kind === 'rat' && <IratProgress d={d} />}
+        {a.kind === 'rat' && <IratProgress d={d} reload={reload} />}
         <ReviewGrid d={d} reload={reload} />
         {a.kind === 'rat' && <AppealQueue d={d} reload={reload} />}
         <Scores d={d} />
@@ -279,16 +281,67 @@ C. Inventory, flow rate and flow time
 D. Lead time, setup and batch size
 Answer: C`
 
-function IratProgress({ d }) {
+function IratProgress({ d, reload }) {
   const enrolled = d.roster.length
   const done = new Set(d.subs.map((s) => s.email))
   const missing = d.roster.filter((r) => !done.has(r.email))
+  const mk = Object.fromEntries((d.makeups || []).map((m) => [m.email, m]))
+  const [until, setUntil] = useState('')
+  const [err, setErr] = useState(null)
+  const nameOf = Object.fromEntries(d.roster.map((r) => [r.email, r.name]))
+  const fmt = (t) => new Date(t).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+  const grant = async (email) => {
+    setErr(null)
+    try {
+      await q(supabase.from('irat_makeups').upsert({ assessment_id: d.a.id, email, until: until ? new Date(until).toISOString() : null }))
+      reload()
+    } catch (x) { setErr(x.message) }
+  }
+  const revoke = async (email) => {
+    try { await q(supabase.from('irat_makeups').delete().eq('assessment_id', d.a.id).eq('email', email)); reload() }
+    catch (x) { setErr(x.message) }
+  }
+  const afterIrat = d.a.status !== 'irat' && d.a.status !== 'draft'
   return (
     <div className="card">
       <h3>iRAT: {done.size} of {enrolled} submitted</h3>
       <div className="bar"><div style={{ width: `${enrolled ? (100 * done.size) / enrolled : 0}%` }} /></div>
       {d.a.status === 'irat' && missing.length > 0 && missing.length <= 20 && (
         <p className="muted small">Still working: {missing.map((m) => m.name).join(', ')}</p>
+      )}
+      {afterIrat && (missing.length > 0 || (d.makeups || []).length > 0) && (
+        <div className="makeups">
+          <div className="inline">
+            <b className="small">Makeup iRATs</b>
+            <span className="muted small">Due (optional):</span>
+            <input type="datetime-local" value={until} onChange={(e) => setUntil(e.target.value)} />
+            <span className="muted small">{until ? '' : 'no due date — open until they submit or you revoke it'}</span>
+          </div>
+          <table className="tbl small"><tbody>
+            {missing.map((m) => {
+              const g = mk[m.email]
+              const expired = g?.until && new Date(g.until) < new Date()
+              return (
+                <tr key={m.email}>
+                  <td>{m.name}</td>
+                  <td>{!g ? <span className="muted">missed the iRAT</span>
+                    : expired ? <span className="warn-text">makeup expired {fmt(g.until)}</span>
+                    : <span className="ok">makeup open{g.until ? ` until ${fmt(g.until)}` : ''}</span>}</td>
+                  <td style={{ textAlign: 'right' }}>
+                    <button className="link" onClick={() => grant(m.email)}>{g ? 'Update due date' : 'Allow makeup'}</button>
+                    {g && <button className="link danger" onClick={() => revoke(m.email)}>revoke</button>}
+                  </td>
+                </tr>
+              )
+            })}
+            {(d.makeups || []).filter((g) => done.has(g.email)).map((g) => (
+              <tr key={g.email}><td>{nameOf[g.email] || g.email}</td><td className="ok">makeup submitted ✓</td><td /></tr>
+            ))}
+          </tbody></table>
+          <p className="muted small">A student with an open makeup sees the iRAT the next time they open this activity. Until they submit,
+            they can't see the answer key or join team answers. Their team score is unaffected.</p>
+          {err && <p className="error">{err}</p>}
+        </div>
       )}
     </div>
   )

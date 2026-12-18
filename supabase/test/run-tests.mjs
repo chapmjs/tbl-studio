@@ -100,6 +100,29 @@ await as(S[3], `select confirm_team_choice($1,2)`, [q1]);
 await as(S[3], `select confirm_team_choice($1,1)`, [q2]);
 await as(S[3], `select confirm_team_choice($1,0)`, [q2]);
 
+console.log('Makeup iRAT');
+// Dan (S[3]) missed the iRAT; tRAT is now open.
+await expectError(S[3], `select submit_irat($1,$2)`, [rat, { [q1]: [0, 0, 5, 0, 0], [q2]: [4, 0, 0, 0] }], /not open/, 'absent student blocked without a makeup');
+await expectError(S[3], `insert into irat_makeups(assessment_id,email) values ($1,$2)`, [rat, S[3]], /policy|permission/i, 'students cannot grant themselves a makeup');
+await as(I, `insert into irat_makeups(assessment_id,email,until) values ($1,$2, now() - interval '1 hour')`, [rat, S[3]]);
+await expectError(S[3], `select submit_irat($1,$2)`, [rat, { [q1]: [0, 0, 5, 0, 0], [q2]: [4, 0, 0, 0] }], /not open/, 'expired makeup does not reopen the iRAT');
+await as(I, `update irat_makeups set until = now() + interval '2 days' where assessment_id=$1 and email=$2`, [rat, S[3]]);
+{
+  const r2 = (await as(I, `insert into assessments(course_id,title,kind,status) values ($1,'RAT 2','rat','trat') returning id`, [course])).rows[0].id;
+  const r2q = (await as(I, `insert into questions(assessment_id,position,stem,options) values ($1,1,'Q',array['x','y']) returning id`, [r2])).rows[0].id;
+  await as(I, `insert into answer_keys values ($1,0)`, [r2q]);
+  await as(I, `insert into irat_makeups(assessment_id,email) values ($1,$2)`, [r2, S[3]]);
+  await expectError(S[3], `select set_pick($1,0)`, [r2q], /makeup iRAT/, 'pending makeup blocks team picks');
+  await expectError(S[3], `select confirm_team_choice($1,0)`, [r2q], /makeup iRAT/, 'pending makeup blocks confirming team answers');
+  await as(I, `delete from assessments where id=$1`, [r2]);
+}
+await as(I, `update questions set reveal='answer' where id=$1`, [q1]);
+ok((await as(S[3], `select * from answer_keys`)).rows.length === 0, 'pending makeup hides revealed answer key');
+await as(S[3], `select submit_irat($1,$2)`, [rat, { [q1]: [1, 0, 4, 0, 0], [q2]: [0, 0, 0, 4] }]);   // 4 + 0
+ok((await as(S[3], `select * from answer_keys`)).rows.length === 1, 'key visible again after makeup submitted');
+await expectError(S[3], `select submit_irat($1,$2)`, [rat, { [q1]: [1, 0, 4, 0, 0], [q2]: [0, 0, 0, 4] }], /already submitted/, 'makeup can only be used once');
+await as(I, `update questions set reveal='hidden' where id=$1`, [q1]);
+
 console.log('Burns & appeals');
 await expectError(S[0], `select set_burn($1,true)`, [q2], /missed/, 'cannot burn a question answered right first time');
 await as(S[0], `select set_burn($1,true)`, [q1]);
@@ -119,7 +142,7 @@ const sc = Object.fromEntries((await as(I, `select * from assessment_scores($1)`
 ok(sc[S[0]].irat === 9 && sc[S[0]].irat_max === 9, 'Ann iRAT 9/9');
 ok(sc[S[1]].irat === 5, 'Ben iRAT 5 (3+2)');
 ok(sc[S[2]].irat === 0, 'Cat iRAT 0');
-ok(sc[S[3]].irat_submitted === false, 'Dan flagged as not submitted');
+ok(sc[S[3]].irat_submitted === true && sc[S[3]].irat === 4, 'Dan makeup iRAT scored 4');
 ok(sc[S[0]].team_score === 8, 'Team 1 = 4 + 4 = 8 (appeal denied)');
 ok(sc[S[2]].team_score === 6, 'Team 2 = 2 + 4 (appeal approved) = 6');
 const grid = (await as(I, `select * from team_question_scores($1)`, [rat])).rows;

@@ -24,7 +24,7 @@ const db = {
     { id: 'q4', assessment_id: 'a2', position: 1, stem: 'Where should the clinic add a nurse?', options: ['Check-in', 'Triage', 'Exam'], reveal: 'hidden' },
   ],
   answer_keys: [{ question_id: 'q1', correct: 2 }, { question_id: 'q2', correct: 1 }, { question_id: 'q3', correct: 2 }, { question_id: 'q4', correct: 1 }],
-  irat_submissions: [{ assessment_id: 'a1', email: 'a@byui.edu' }, { assessment_id: 'a1', email: 'b@byui.edu' }],
+  irat_submissions: [{ assessment_id: 'a1', email: 'a@byui.edu' }, { assessment_id: 'a1', email: 'b@byui.edu' }, { assessment_id: 'a1', email: 'e@byui.edu' }],
   irat_responses: [
     { assessment_id: 'a1', question_id: 'q1', email: 'a@byui.edu', allocation: [0, 2, 3, 0, 0] },
     { assessment_id: 'a1', question_id: 'q2', email: 'a@byui.edu', allocation: [0, 4, 0, 0] },
@@ -46,6 +46,7 @@ const db = {
   burns: [{ question_id: 'q1', team_id: 't1', email: 'b@byui.edu' }],
   appeals: [{ question_id: 'q1', team_id: 't1', body: 'Option B also describes the constraint because the chapter defines capacity relative to demand.', status: 'submitted', updated_by: 'b@byui.edu' }],
   notes: [],
+  irat_makeups: [{ assessment_id: 'a1', email: 'd@byui.edu', until: '2026-12-20T23:59:00Z' }],
   peer_reviews: [{ assessment_id: 'a1', reviewer: 'b@byui.edu', reviewee: 'a@byui.edu', prepared: 2, contributed: 3, comment_peer: 'Read the chapter please', comment_instructor: 'Came late' }],
 }
 const grid = [

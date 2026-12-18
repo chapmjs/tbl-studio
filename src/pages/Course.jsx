@@ -39,7 +39,13 @@ function StudentCourse({ course }) {
   const [data, , reload] = useLoad(async () => {
     const me = (await q(supabase.from('enrollments').select('team_id, teams(name)').eq('course_id', course.id).eq('email', email)))[0]
     const list = await q(supabase.from('assessments').select('*').eq('course_id', course.id).order('position').order('created_at'))
-    return { team: me?.teams?.name, list }
+    const [mk, subs] = await Promise.all([
+      q(supabase.from('irat_makeups').select('assessment_id, until').eq('email', email)).catch(() => []),
+      q(supabase.from('irat_submissions').select('assessment_id').eq('email', email)),
+    ])
+    const done = new Set(subs.map((x) => x.assessment_id))
+    const makeups = new Set(mk.filter((m) => !done.has(m.assessment_id) && (!m.until || new Date(m.until) > new Date())).map((m) => m.assessment_id))
+    return { team: me?.teams?.name, list, makeups }
   }, [course.id])
   useLive('student-course', [{ table: 'assessments', filter: `course_id=eq.${course.id}` }], reload)
   if (!data) return null
@@ -49,8 +55,8 @@ function StudentCourse({ course }) {
       <div className="list">
         {data.list.length === 0 && <p className="muted">Nothing is open yet.</p>}
         {data.list.map((a) => (
-          <Link key={a.id} to={`/a/${a.id}`} className={`card list-item ${a.status !== 'closed' ? 'live' : ''}`}>
-            <span>{a.title}</span>
+          <Link key={a.id} to={`/a/${a.id}`} className={`card list-item ${a.status !== 'closed' || data.makeups.has(a.id) ? 'live' : ''}`}>
+            <span>{a.title}{data.makeups.has(a.id) && <span className="badge makeup">Makeup iRAT open</span>}</span>
             <span className="muted small">{a.kind === 'rat' ? 'Readiness assurance' : 'Application exercise'}</span>
             <span className={`status s-${a.status}`}>{STATUS_LABEL[a.status]}</span>
           </Link>
