@@ -5,11 +5,13 @@ import { useLive, useLoad } from '../lib/hooks'
 import { letter, parseQuestions, questionsToText, downloadCsv, keyCheck } from '../lib/format'
 import { STATUS_LABEL } from './Course'
 import RichStem, { plainStem } from '../components/RichStem'
+import { InstructorHomework } from './Homework'
 
 export default function InstructorAssessment() {
   const { id } = useParams()
   const [d, err, reload] = useLoad(async () => {
     const a = await q(supabase.from('assessments').select('*, courses(name)').eq('id', id).single())
+    if (a.kind === 'hw') return { a, questions: [] }
     const questions = await attachModels(await q(supabase.from('questions').select('*').eq('assessment_id', id).order('position')))
     const ids = questions.map((x) => x.id)
     const [keys, teams, roster, subs, irat, appeals, grid, makeups, openAnswers] = await Promise.all([
@@ -35,6 +37,13 @@ export default function InstructorAssessment() {
   if (!d) return <p className="muted">Loading…</p>
   const { a } = d
   const live = a.status !== 'draft'
+  if (a.kind === 'hw') return (
+    <div>
+      <div className="crumbs"><Link to={`/c/${a.course_id}`}>{a.courses?.name}</Link></div>
+      <Title a={a} reload={reload} />
+      <InstructorHomework a={a} reload={reload} />
+    </div>
+  )
 
   return (
     <div>

@@ -15,17 +15,21 @@ const db = {
   logins: [{ email: 'a@byui.edu', name: 'Ann Lee', last_seen: new Date().toISOString() }, { email: 'zz@byui.edu', name: 'Zed Unknown', last_seen: new Date().toISOString() }],
   assessments: [
     { id: 'a1', course_id: 'c1', title: 'Chapter 3 RAT', kind: 'rat', status: localStorage.getItem('mockStatus') || 'trat', feedback: 'immediate', scores_released: false, peer_eval: true, peer_released: false, courses: { name: 'SCM 461' }, questions: [{ count: 3 }] },
+    { id: 'a3', course_id: 'c1', title: 'Ch 5 homework', kind: 'hw', status: localStorage.getItem('mockHwStatus') || 'open', feedback: 'immediate', resubmit_credit: 0.7, scores_released: false, courses: { name: 'SCM 461' }, questions: [{ count: 1 }] },
     { id: 'a2', course_id: 'c1', title: 'Process flow AE', kind: 'ae', peer_eval: true, peer_open: !!localStorage.getItem('mockPeerOpen'), peer_released: true, status: 'open', feedback: 'simultaneous', scores_released: false, courses: { name: 'SCM 461' }, questions: [{ count: 1 }] },
   ],
   questions: [
     { id: 'q1', assessment_id: 'a1', position: 1, stem: 'Which resource determines the capacity of a serial process?', options: ['The first resource', 'The resource with the highest utilization of demand', 'The bottleneck — the resource with the lowest capacity', 'The most expensive resource', 'The last resource'], reveal: 'answer' },
     { id: 'q2', assessment_id: 'a1', position: 2, stem: "Little's Law relates which three quantities?", options: ['Cost, quality, time', 'Inventory, flow rate, flow time', 'Capacity, utilization, demand', 'Setup, batch, lead time'], reveal: 'scores' },
     { id: 'q3', assessment_id: 'a1', position: 3, stem: 'If utilization approaches 100%, waiting time…', options: ['falls', 'stays the same', 'grows without bound', 'becomes zero', 'halves'], reveal: 'hidden' },
+    { id: 'q6', assessment_id: 'a3', position: 1, kind: 'model', options: [], reveal: 'hidden', stem: 'Riverbend Outdoors base model: find the best weekly plan.' },
     { id: 'q4', assessment_id: 'a2', position: 1, stem: 'Where should the clinic add a nurse?', options: ['Check-in', 'Triage', 'Exam'], reveal: 'hidden' },
     { id: 'q5', assessment_id: 'a2', position: 2, kind: 'open', stem: 'Using the process map, what is the clinic\'s hourly capacity? Show your work.', options: [], reveal: localStorage.getItem('mockReveal5') || 'scores',
       image_url: 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="520" height="120"><rect width="520" height="120" fill="#fff"/><g font-family="sans-serif" font-size="16"><rect x="10" y="35" width="120" height="50" fill="#dbeafe" stroke="#1f5f8b"/><text x="30" y="65">Check-in 6/hr</text><rect x="200" y="35" width="120" height="50" fill="#dbeafe" stroke="#1f5f8b"/><text x="225" y="65">Triage 4/hr</text><rect x="390" y="35" width="120" height="50" fill="#dbeafe" stroke="#1f5f8b"/><text x="415" y="65">Exam 5/hr</text></g><path d="M130 60h70M320 60h70" stroke="#333" stroke-width="2"/></svg>'),
       model_answer: '4 patients per hour — triage is the bottleneck' },
   ],
+  model_keys: [{ question_id: 'q6', sense: 'max', status: 'optimal', value: 4500, model: { sense: 'max', vars: [{ id: 'K' }, { id: 'P' }], obj: { K: 400, P: 500 }, cons: [] } }],
+  model_submissions: JSON.parse(localStorage.getItem('mockSubs') || '[]'),
   answer_keys: [{ question_id: 'q1', correct: 2 }, { question_id: 'q2', correct: 1 }, { question_id: 'q3', correct: 2 }, { question_id: 'q4', correct: 1 }],
   irat_submissions: [{ assessment_id: 'a1', email: 'a@byui.edu' }, { assessment_id: 'a1', email: 'b@byui.edu' }, { assessment_id: 'a1', email: 'e@byui.edu' }],
   irat_responses: [
@@ -112,6 +116,17 @@ export async function rpc(name, args) {
     { assessment_id: 'a1', title: 'Chapter 3 RAT', n: 3, prepared: 4.3, contributed: 3.7, comments: ['Great prep on Little\'s Law', 'Speak up more in discussion'] },
     { assessment_id: 'a2', title: 'Process flow AE', n: 1, prepared: null, contributed: null, comments: [] }]
   if (name === 'peer_eval_open') return true
+  if (name === 'submit_model') {
+    const subs = db.model_submissions.filter((s) => s.question_id === args.p_question && s.email === email)
+    const k = db.model_keys.find((x) => x.question_id === args.p_question)
+    const correct = args.p_status === k.status && Math.abs((args.p_value ?? 0) - k.value) < 0.01
+    const feedback = correct ? 'Correct.' : args.p_value > k.value ? 'Not yet. Your best value is higher than it should be: a limit may be missing or too loose.' : 'Not yet. Your best value is lower than it should be.'
+    const row = { question_id: args.p_question, email, attempt: subs.length + 1, model: args.p_model, status: args.p_status, value: args.p_value, correct, feedback, submitted_at: new Date().toISOString() }
+    db.model_submissions.push(row); localStorage.setItem('mockSubs', JSON.stringify(db.model_submissions))
+    return { attempt: row.attempt, correct, feedback, credit: correct ? (row.attempt === 1 ? 1 : 0.7) : 0 }
+  }
+  if (name === 'model_scores') return db.enrollments.map((e) => { const m = db.model_submissions.filter((s) => s.email === e.email); const fc = m.find((s) => s.correct)?.attempt
+    return { email: e.email, name: e.name, question_id: 'q6', attempts: m.length, first_correct: fc ?? null, credit: fc ? (fc === 1 ? 1 : 0.7) : 0, last_status: m.at(-1)?.status, last_value: m.at(-1)?.value } })
   if (name === 'peer_summary') return db.enrollments.map((e, i) => ({ email: e.email, name: e.name, team_name: e.teams.name, received: 2, prepared: [2.5, 4, 4.5, 5, 3.5][i], contributed: [3, 4, 5, 4.5, 4][i], given: i % 2, expected: 2 }))
   console.log('rpc', name, args); return null
 }

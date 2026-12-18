@@ -248,6 +248,33 @@ ok((await as(S[0], `select peer_eval_open($1) o`, [aeOpen])).rows[0].o === false
 await as(I, `update assessments set peer_eval=true, peer_open=true where id=$1`, [aeOpen]);
 ok((await as(S[0], `select peer_eval_open($1) o`, [aeOpen])).rows[0].o === true, 'opens when instructor opens it, even before the team finishes');
 
+console.log('Modeler homework');
+const hw = (await as(I, `insert into assessments(course_id,title,kind) values ($1,'Ch 5 homework','hw') returning id`, [course])).rows[0].id;
+await expectError(I, `insert into questions(assessment_id,position,stem,options) values ($1,1,'mc in hw',array['a','b'])`, [hw], /model problems only/, 'homework refuses multiple-choice questions');
+await expectError(I, `insert into questions(assessment_id,position,stem,options,kind) values ($1,9,'model in rat','{}','model')`, [rat], /only be used in homework/, 'a RAT refuses model problems');
+const mq = (await as(I, `insert into questions(assessment_id,position,stem,options,kind) values ($1,1,'Problem 5.17a','{}','model') returning id`, [hw])).rows[0].id;
+await as(I, `update assessments set status='open' where id=$1`, [hw]);
+await expectError(S[0], `select submit_model($1,'{}'::jsonb,'optimal',3600)`, [mq], /key/, 'no submissions before the key is set');
+await as(I, `insert into model_keys values ($1,'max','optimal',3600,'{"sense":"max"}'::jsonb)`, [mq]);
+ok((await as(S[0], `select * from model_keys`)).rows.length === 0, 'students cannot read the key while open');
+let mr = (await as(S[0], `select submit_model($1,'{"sense":"max"}'::jsonb,'optimal',4200) r`, [mq])).rows[0].r;
+ok(!mr.correct && /higher/.test(mr.feedback) && mr.attempt === 1, 'too-high answer gets a "limit missing" hint');
+mr = (await as(S[0], `select submit_model($1,'{"sense":"max"}'::jsonb,'infeasible',null) r`, [mq])).rows[0].r;
+ok(!mr.correct && /no feasible plan/.test(mr.feedback), 'infeasible model gets a sign hint');
+mr = (await as(S[0], `select submit_model($1,'{"sense":"max"}'::jsonb,'optimal',3600.0000001) r`, [mq])).rows[0].r;
+ok(mr.correct && mr.attempt === 3 && Number(mr.credit) === 0.7, 'correct on try 3 earns 70%');
+await expectError(S[0], `select submit_model($1,'{"sense":"max"}'::jsonb,'optimal',3600)`, [mq], /already have this one right/, 'no resubmitting after correct');
+mr = (await as(S[1], `select submit_model($1,'{"sense":"max"}'::jsonb,'optimal',3600) r`, [mq])).rows[0].r;
+ok(mr.correct && Number(mr.credit) === 1, 'correct on the first try earns full credit');
+await expectError(S[0], `insert into model_submissions(question_id,email,attempt,model,status,correct,feedback) values ($1,$2,9,'{}','optimal',true,'x')`, [mq, S[0]], /permission|denied/i, 'students cannot write submissions directly');
+ok((await as(S[1], `select * from model_submissions`)).rows.every((x) => x.email === S[1]), 'students see only their own submissions');
+const msc = (await as(I, `select * from model_scores($1)`, [hw])).rows;
+ok(msc.length === 4 && Number(msc.find((x) => x.email === S[0]).credit) === 0.7 && msc.find((x) => x.email === S[2]).attempts === 0, 'instructor scores list every student');
+ok((await as(S[0], `select * from model_scores($1)`, [hw])).rows.length === 1, 'a student sees only their own score');
+await as(I, `update assessments set status='closed' where id=$1`, [hw]);
+await expectError(S[2], `select submit_model($1,'{"sense":"max"}'::jsonb,'optimal',3600)`, [mq], /not open/, 'no submissions after closing');
+ok((await as(S[0], `select * from model_keys`)).rows.length === 1, 'students see the key after closing');
+
 console.log('Archiving');
 await as(I, `update assessments set archived_at=now() where id=$1`, [ae]);
 ok((await as(S[0], `select * from assessments where id=$1`, [ae])).rows.length === 0, 'archived activity hidden from students');
