@@ -15,7 +15,7 @@ const db = {
   logins: [{ email: 'a@byui.edu', name: 'Ann Lee', last_seen: new Date().toISOString() }, { email: 'zz@byui.edu', name: 'Zed Unknown', last_seen: new Date().toISOString() }],
   assessments: [
     { id: 'a1', course_id: 'c1', title: 'Chapter 3 RAT', kind: 'rat', status: localStorage.getItem('mockStatus') || 'trat', feedback: 'immediate', scores_released: false, peer_eval: true, peer_released: false, courses: { name: 'SCM 461' }, questions: [{ count: 3 }] },
-    { id: 'a2', course_id: 'c1', title: 'Process flow AE', kind: 'ae', status: 'open', feedback: 'simultaneous', scores_released: false, courses: { name: 'SCM 461' }, questions: [{ count: 1 }] },
+    { id: 'a2', course_id: 'c1', title: 'Process flow AE', kind: 'ae', peer_eval: true, peer_open: !!localStorage.getItem('mockPeerOpen'), peer_released: true, status: 'open', feedback: 'simultaneous', scores_released: false, courses: { name: 'SCM 461' }, questions: [{ count: 1 }] },
   ],
   questions: [
     { id: 'q1', assessment_id: 'a1', position: 1, stem: 'Which resource determines the capacity of a serial process?', options: ['The first resource', 'The resource with the highest utilization of demand', 'The bottleneck — the resource with the lowest capacity', 'The most expensive resource', 'The last resource'], reveal: 'answer' },

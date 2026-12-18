@@ -39,10 +39,12 @@ function StudentCourse({ course }) {
   const [data, , reload] = useLoad(async () => {
     const me = (await q(supabase.from('enrollments').select('team_id, teams(name)').eq('course_id', course.id).eq('email', email)))[0]
     const list = await q(supabase.from('assessments').select('*').eq('course_id', course.id).order('position').order('created_at'))
-    const [mk, subs] = await Promise.all([
+    const [mk, subs, myPeer] = await Promise.all([
       q(supabase.from('irat_makeups').select('assessment_id, until').eq('email', email)).catch(() => []),
       q(supabase.from('irat_submissions').select('assessment_id').eq('email', email)),
+      q(supabase.from('peer_reviews').select('assessment_id').eq('reviewer', email)).catch(() => []),
     ])
+    const peerDone = new Set(myPeer.map((x) => x.assessment_id))
     const decided = me?.team_id
       ? await q(supabase.from('appeals').select('status, questions(assessment_id)').eq('team_id', me.team_id).neq('status', 'draft')).catch(() => [])
       : []
@@ -56,7 +58,7 @@ function StudentCourse({ course }) {
     }
     const done = new Set(subs.map((x) => x.assessment_id))
     const makeups = new Set(mk.filter((m) => !done.has(m.assessment_id) && (!m.until || new Date(m.until) > new Date())).map((m) => m.assessment_id))
-    return { team: me?.teams?.name, list, makeups, appealState }
+    return { team: me?.teams?.name, list, makeups, appealState, peerDone }
   }, [course.id])
   useLive('student-course', [{ table: 'assessments', filter: `course_id=eq.${course.id}` }], reload)
   if (!data) return null
@@ -69,6 +71,7 @@ function StudentCourse({ course }) {
         {data.list.map((a) => (
           <Link key={a.id} to={`/a/${a.id}`} className={`card list-item ${a.status !== 'closed' || data.makeups.has(a.id) ? 'live' : ''}`}>
             <span>{a.title}{data.makeups.has(a.id) && <span className="badge makeup">Makeup iRAT open</span>}
+              {a.peer_eval && a.peer_open && !data.peerDone.has(a.id) && <span className="badge peer-open">Peer evaluation open</span>}
               {data.appealState[a.id] && <span className={`badge appeal-${data.appealState[a.id]}`}>
                 {data.appealState[a.id] === 'approved' ? 'Appeal approved ✓' : data.appealState[a.id] === 'denied' ? 'Appeal decided' : 'Appeal under review'}</span>}</span>
             <span className="muted small">{a.kind === 'rat' ? 'Readiness assurance' : 'Application exercise'}</span>

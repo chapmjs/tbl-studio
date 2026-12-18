@@ -267,3 +267,6 @@ details.archived summary { cursor: pointer; } details.card.archived .list-item {
 .model-reveal > div:first-child { font-weight: 700; margin-bottom: .3rem; }
 .model-reveal .stem { margin: 0; color: var(--ink); }
 .pq .model .pq-img img { max-height: 140px; }
+.peer-banner { display: flex; gap: 1rem; align-items: center; justify-content: space-between; flex-wrap: wrap; background: var(--accent-soft); border-color: #c8dbea; }
+.peer-ctl { margin-top: .6rem; padding-top: .6rem; border-top: 1px solid var(--line); }
+.badge.peer-open { background: var(--accent-soft); color: var(--accent); }

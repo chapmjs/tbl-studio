@@ -187,9 +187,18 @@ function Controls({ d, reload }) {
           </button>
         ))}
         <label className="check"><input type="checkbox" checked={a.scores_released} onChange={(e) => set({ scores_released: e.target.checked })} /> Show students their scores</label>
-        <label className="check"><input type="checkbox" checked={a.peer_eval} onChange={(e) => set({ peer_eval: e.target.checked })} /> Peer evaluation when teams finish</label>
+        <label className="check" title="Use this on one activity per class"><input type="checkbox" checked={a.peer_eval} onChange={(e) => set({ peer_eval: e.target.checked })} /> Include today's peer evaluation</label>
         {a.peer_eval && <label className="check"><input type="checkbox" checked={a.peer_released} onChange={(e) => set({ peer_released: e.target.checked })} /> Release peer feedback to students</label>}
       </div>
+      {a.peer_eval && a.status !== 'draft' && (
+        <div className="inline peer-ctl">
+          {a.peer_open
+            ? <><span className="status s-open">Peer evaluation open</span>
+                <button onClick={() => set({ peer_open: false }, 'Close peer evaluation? Students who haven\'t submitted won\'t be able to until you reopen it.')}>Close peer evaluation</button></>
+            : <><span className="muted small">Peer evaluation is ready. Open it when the class discussion is done.</span>
+                <button className="primary" onClick={() => set({ peer_open: true })}>Open peer evaluation</button></>}
+        </div>
+      )}
       {missingKeys > 0 && <p className="warn-text small">{missingKeys} question(s) have no answer key.</p>}
       {revealed > 0 && a.status !== 'closed' && (
         <p className="warn-text small">

@@ -215,7 +215,9 @@ ok((await as(S[2], `select * from notes`)).rows.length === 0, 'other team cannot
 
 console.log('Peer evaluation');
 // RAT: both teams finished every question, so peer eval is open during the tRAT.
-await as(I, `update assessments set status='trat', scores_released=false, peer_released=false where id=$1`, [rat]);
+await as(I, `update assessments set status='trat', scores_released=false, peer_released=false, peer_eval=true, peer_open=false where id=$1`, [rat]);
+await expectError(S[0], `select submit_peer_eval($1,$2)`, [rat, [{ reviewee: S[1], prepared: 4, contributed: 2 }]], /not open/, 'peer eval closed until the instructor opens it');
+await as(I, `update assessments set peer_open=true where id=$1`, [rat]);
 await expectError(S[0], `select submit_peer_eval($1,$2)`, [rat, [{ reviewee: S[2], prepared: 5, contributed: 5 }]], /Unknown teammate/, 'cannot rate someone on another team');
 await expectError(S[0], `select submit_peer_eval($1,$2)`, [rat, [{ reviewee: S[1], prepared: 6, contributed: 5 }]], /1.5|check/, 'ratings limited to 1-5');
 await as(S[0], `select submit_peer_eval($1,$2)`, [rat, [{ reviewee: S[1], prepared: 4, contributed: 2, comment_peer: 'Talk more!', comment_instructor: 'Was on phone' }]]);
@@ -242,7 +244,9 @@ const ps = (await as(I, `select * from peer_summary($1,$2)`, [course, rat])).row
 ok(ps.received === 1 && Number(ps.prepared) === 4, 'instructor summary');
 const aeOpen = (await as(I, `insert into assessments(course_id,title,kind,status) values ($1,'AE 2','ae','open') returning id`, [course])).rows[0].id;
 await as(I, `insert into questions(assessment_id,position,stem,options) values ($1,1,'Q',array['x','y'])`, [aeOpen]);
-ok((await as(S[0], `select peer_eval_open($1) o`, [aeOpen])).rows[0].o === false, 'peer eval closed until team finishes');
+ok((await as(S[0], `select peer_eval_open($1) o`, [aeOpen])).rows[0].o === false, 'new activities have no peer eval by default');
+await as(I, `update assessments set peer_eval=true, peer_open=true where id=$1`, [aeOpen]);
+ok((await as(S[0], `select peer_eval_open($1) o`, [aeOpen])).rows[0].o === true, 'opens when instructor opens it, even before the team finishes');
 
 console.log('Archiving');
 await as(I, `update assessments set archived_at=now() where id=$1`, [ae]);
