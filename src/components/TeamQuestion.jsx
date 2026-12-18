@@ -4,6 +4,7 @@ import { letter } from '../lib/format'
 import Notepad from './Notepad'
 import RichStem from './RichStem'
 import TeamPhotos from './TeamPhotos'
+import TeamModel from './TeamModel'
 
 
 /**
@@ -15,6 +16,7 @@ import TeamPhotos from './TeamPhotos'
  */
 export default function TeamQuestion(props) {
   if ((props.question.kind || 'mc') === 'open') return <OpenQuestion {...props} />
+  if (props.question.kind === 'model') return <TeamModel {...props} />
   return <ChoiceQuestion {...props} />
 }
 

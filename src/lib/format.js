@@ -25,6 +25,7 @@ export function parseQuestions(text, { allowOpen = true } = {}) {
   const ansLetterRe = /^\s*(answer|key|correct)\s*[:=]\s*([A-Ha-h])\s*$/i
   const ansTextRe = /^\s*(?:model\s+)?answer\s*[:=]\s*(.+)$/i
   const imgRe = /^\s*image\s*:\s*(\S+)\s*$/i
+  const modelerRe = /^\s*\[?\s*modeler\s*\]?\s*$/i
   const numRe = /^\s*(?:Q(?:uestion)?\s*)?(\d+)\s*[.)]\s*(.*)$/i
   const tidy = (t) => t.replace(/\n{3,}/g, '\n\n').replace(/^\n+|\n+$/g, '')
   const flush = () => {
@@ -51,6 +52,7 @@ export function parseQuestions(text, { allowOpen = true } = {}) {
       }
       cur.image = m[1]; cur.imageLine = ln; return          // after the options: shown under the question
     }
+    if (cur && !cur.options.length && cur.model == null && modelerRe.test(line)) { cur.modeler = true; cur.endLine = ln; return }
     if (cur && cur.options.length && (m = line.match(ansLetterRe))) { cur.correct = m[2].toUpperCase().charCodeAt(0) - 65; return }
     if (cur && !cur.options.length && (m = line.match(ansTextRe))) { cur.model = (cur.model ? cur.model + '\n' : '') + m[1].trim(); return }
     if ((m = line.match(optRe)) && cur && cur.model == null) {
@@ -69,9 +71,10 @@ export function parseQuestions(text, { allowOpen = true } = {}) {
   })
   flush()
   out.forEach((qq, i) => {
-    qq.kind = qq.options.length === 0 ? 'open' : 'mc'
-    if (qq.kind === 'open') {
-      if (!allowOpen) errors.push(`Question ${i + 1} has no options — RATs need lettered options (open questions are for application exercises)`)
+    qq.kind = qq.options.length === 0 ? (qq.modeler ? 'model' : 'open') : 'mc'
+    if (qq.modeler && qq.options.length) errors.push(`Question ${i + 1}: a modeler question can't have lettered options`)
+    if (qq.kind !== 'mc') {
+      if (!allowOpen) errors.push(`Question ${i + 1} has no options — RATs need lettered options (open and modeler questions are for application exercises)`)
       return
     }
     if (qq.options.length < 2) errors.push(`Question ${i + 1} has only one option`)
@@ -86,6 +89,7 @@ export function questionsToText(questions, keys) {
   return questions.map((qq, i) => {
     const k = keys[qq.id]
     const img = qq.image_url ? `\nImage: ${qq.image_url}` : ''
+    if (qq.kind === 'model') return `${i + 1}. ${qq.stem}${img}\nModeler` + (qq.model_answer ? `\nAnswer: ${qq.model_answer}` : '')
     if ((qq.kind || 'mc') === 'open') return `${i + 1}. ${qq.stem}${img}` + (qq.model_answer ? `\nAnswer: ${qq.model_answer}` : '')
     return `${i + 1}. ${qq.stem}${img}\n` + qq.options.map((o, j) => `${k === j ? '*' : ''}${letter(j)}. ${o}`).join('\n')
   }).join('\n\n')

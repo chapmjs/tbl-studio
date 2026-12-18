@@ -275,6 +275,22 @@ await as(I, `update assessments set status='closed' where id=$1`, [hw]);
 await expectError(S[2], `select submit_model($1,'{"sense":"max"}'::jsonb,'optimal',3600)`, [mq], /not open/, 'no submissions after closing');
 ok((await as(S[0], `select * from model_keys`)).rows.length === 1, 'students see the key after closing');
 
+console.log('Team models in application exercises');
+await expectError(I, `insert into questions(assessment_id,position,stem,options,kind) values ($1,8,'open in hw','{}','open')`, [hw], /only be used in application/, 'homework still refuses open questions');
+const tm = (await as(I, `insert into questions(assessment_id,position,stem,options,kind) values ($1,20,'Riverbend: build the model','{}','model') returning id`, [ae])).rows[0].id;
+const res = `{"status":"optimal","value":4500,"x":{"K":5,"P":5},"binding":["Molding","Assembly"]}`;
+await expectError(S[0], `select submit_team_model($1,'{"sense":"max"}'::jsonb,$2::jsonb)`, [tm, res], /model is missing/, 'a model without variables is refused');
+await expectError(S[0], `select submit_team_model($1,'{"sense":"max","vars":[]}'::jsonb,'{"status":"empty"}'::jsonb)`, [tm], /Solve the model/, 'an unsolved model is refused');
+await as(S[0], `select submit_team_model($1,'{"sense":"max","vars":[{"id":"K"}]}'::jsonb,$2::jsonb)`, [tm, res]);
+await expectError(S[1], `select submit_team_model($1,'{"sense":"max","vars":[{"id":"K"}]}'::jsonb,$2::jsonb)`, [tm, res], /already submitted/, 'one model per team');
+ok((await as(S[1], `select * from team_models`)).rows.length === 1, 'a teammate sees the team model');
+ok((await as(S[2], `select * from team_models`)).rows.length === 0, 'another team cannot see it');
+ok((await as(S[1], `select solved from team_progress where question_id=$1`, [tm])).rows[0]?.solved === true, 'submitting marks the team done');
+await expectError(S[2], `insert into team_models(question_id,team_id,model,result,submitted_by) values ($1,$2,'{}','{}','x')`, [tm, t2], /permission|denied/i, 'students cannot write team models directly');
+await as(I, `select reset_team_question($1,$2)`, [tm, t1]);
+ok((await as(I, `select * from team_models where question_id=$1`, [tm])).rows.length === 0, 'reset clears the team model');
+await expectError(S[2], `select submit_team_model($1,'{"sense":"max","vars":[{"id":"K"}]}'::jsonb,$2::jsonb)`, [mq, res], /does not take a model|not open/, 'team models only for model questions in an open exercise');
+
 console.log('Archiving');
 await as(I, `update assessments set archived_at=now() where id=$1`, [ae]);
 ok((await as(S[0], `select * from assessments where id=$1`, [ae])).rows.length === 0, 'archived activity hidden from students');

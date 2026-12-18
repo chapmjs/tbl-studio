@@ -23,6 +23,7 @@ const db = {
     { id: 'q2', assessment_id: 'a1', position: 2, stem: "Little's Law relates which three quantities?", options: ['Cost, quality, time', 'Inventory, flow rate, flow time', 'Capacity, utilization, demand', 'Setup, batch, lead time'], reveal: 'scores' },
     { id: 'q3', assessment_id: 'a1', position: 3, stem: 'If utilization approaches 100%, waiting time…', options: ['falls', 'stays the same', 'grows without bound', 'becomes zero', 'halves'], reveal: 'hidden' },
     { id: 'q6', assessment_id: 'a3', position: 1, kind: 'model', options: [], reveal: 'hidden', stem: 'Riverbend Outdoors base model: find the best weekly plan.' },
+    { id: 'q7', assessment_id: 'a2', position: 3, kind: 'model', options: [], reveal: localStorage.getItem('mockReveal7') || 'hidden', stem: 'Riverbend Outdoors: build the model and find the best weekly plan.' },
     { id: 'q4', assessment_id: 'a2', position: 1, stem: 'Where should the clinic add a nurse?', options: ['Check-in', 'Triage', 'Exam'], reveal: 'hidden' },
     { id: 'q5', assessment_id: 'a2', position: 2, kind: 'open', stem: 'Using the process map, what is the clinic\'s hourly capacity? Show your work.', options: [], reveal: localStorage.getItem('mockReveal5') || 'scores',
       image_url: 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="520" height="120"><rect width="520" height="120" fill="#fff"/><g font-family="sans-serif" font-size="16"><rect x="10" y="35" width="120" height="50" fill="#dbeafe" stroke="#1f5f8b"/><text x="30" y="65">Check-in 6/hr</text><rect x="200" y="35" width="120" height="50" fill="#dbeafe" stroke="#1f5f8b"/><text x="225" y="65">Triage 4/hr</text><rect x="390" y="35" width="120" height="50" fill="#dbeafe" stroke="#1f5f8b"/><text x="415" y="65">Exam 5/hr</text></g><path d="M130 60h70M320 60h70" stroke="#333" stroke-width="2"/></svg>'),
@@ -56,6 +57,10 @@ const db = {
   appeals: [{ question_id: 'q1', team_id: 't1', body: 'Option B also describes the constraint because the chapter defines capacity relative to demand.', status: 'approved', instructor_note: 'Fair point — the chapter does define it relative to demand.', updated_by: 'b@byui.edu', questions: { assessment_id: 'a1' } }],
   notes: [{ question_id: 'q5', team_id: 't1', plain: 'Check-in 6, triage 4, exam 5.\nSlowest = triage → 4/hr', doc: '' }, { question_id: 'q5', team_id: 't2', plain: 'Bottleneck is triage. Add a nurse there?', doc: '' }],
   note_images: [{ id: 'i1', question_id: 'q5', team_id: 't1', path: 't1/q5/a.jpg' }, { id: 'i2', question_id: 'q5', team_id: 't2', path: 't2/q5/b.jpg' }],
+  model_answers: [{ question_id: 'q7', body: '5 kayaks and 5 paddleboards, $4,500. Molding and Assembly bind; Fittings has 4 hours of slack.' }],
+  team_models: [...JSON.parse(localStorage.getItem('mockTeamModels') || '[]'),
+    { question_id: 'q7', team_id: 't2', model: { sense: 'max', vars: [{ id: 'K' }, { id: 'P' }], obj: { K: 400, P: 500 }, cons: [] }, result: { status: 'optimal', value: 4500, x: { K: 5, P: 5 }, binding: ['Molding', 'Assembly'] }, submitted_by: 'c@byui.edu' },
+    { question_id: 'q7', team_id: 't3', model: { sense: 'max', vars: [], obj: {}, cons: [] }, result: { status: 'optimal', value: 5000, x: { K: 5, P: 6 }, binding: ['Molding', 'Fittings'] }, submitted_by: 'd@byui.edu' }],
   open_answers: [{ question_id: 'q5', team_id: 't2', body: '4 per hour. Triage is slowest (4/hr), so it limits the whole clinic.', submitted_by: 'c@byui.edu' }, { question_id: 'q5', team_id: 't3', body: '5/hr — average of the stations?', submitted_by: 'd@byui.edu' }],
   irat_makeups: [{ assessment_id: 'a1', email: 'd@byui.edu', until: '2026-12-20T23:59:00Z' }],
   peer_reviews: [{ assessment_id: 'a1', reviewer: 'b@byui.edu', reviewee: 'a@byui.edu', prepared: 2, contributed: 3, comment_peer: 'Read the chapter please', comment_instructor: 'Came late' }],
@@ -116,6 +121,11 @@ export async function rpc(name, args) {
     { assessment_id: 'a1', title: 'Chapter 3 RAT', n: 3, prepared: 4.3, contributed: 3.7, comments: ['Great prep on Little\'s Law', 'Speak up more in discussion'] },
     { assessment_id: 'a2', title: 'Process flow AE', n: 1, prepared: null, contributed: null, comments: [] }]
   if (name === 'peer_eval_open') return true
+  if (name === 'submit_team_model') {
+    const row = { question_id: args.p_question, team_id: 't1', model: args.p_model, result: args.p_result, submitted_by: email }
+    const saved = JSON.parse(localStorage.getItem('mockTeamModels') || '[]'); saved.push(row); localStorage.setItem('mockTeamModels', JSON.stringify(saved))
+    db.team_models.push(row); return null
+  }
   if (name === 'submit_model') {
     const subs = db.model_submissions.filter((s) => s.question_id === args.p_question && s.email === email)
     const k = db.model_keys.find((x) => x.question_id === args.p_question)
