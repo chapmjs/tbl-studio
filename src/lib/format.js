@@ -42,6 +42,13 @@ export function parseQuestions(text, { allowOpen = true } = {}) {
       return
     }
     let m
+    // A table row (starts with "|" or has tab-separated cells) stays in the question text or model answer,
+    // even if it starts like a number or a letter option.
+    if (cur && (/^\s*\|/.test(line) || line.includes('\t'))) {
+      cur.endLine = ln
+      if (cur.model != null) { cur.model += '\n' + line.trim(); return }
+      if (!cur.options.length) { cur.stem += '\n' + line.trim(); cur.lastStemLine = ln; return }
+    }
     if ((m = line.match(imgRe)) && cur) {
       cur.endLine = ln
       if (cur.model != null) {                                 // inside the model answer: hidden until you reveal

@@ -4,7 +4,7 @@ import { supabase, q, rpc, attachModels } from '../lib/supabase'
 import { useLive, useLoad } from '../lib/hooks'
 import { letter, parseQuestions, questionsToText, downloadCsv, keyCheck } from '../lib/format'
 import { STATUS_LABEL } from './Course'
-import RichStem, { plainStem } from '../components/RichStem'
+import RichStem, { plainStem, TextWithTables } from '../components/RichStem'
 import { InstructorHomework } from './Homework'
 import { ModelResult } from '../components/TeamModel'
 import { openInModeler, keyRowFromFile, num } from '../lib/modeler'
@@ -400,7 +400,7 @@ function PreviewText({ text, images, offset, onRemove }) {
       {parts.map((x, k) => x.img
         ? <div key={k} className="pq-img"><img src={x.img} alt="" />
             {x.line != null && <button className="link small danger" onClick={() => onRemove(x.line)}>remove image</button>}</div>
-        : <div key={k}>{x.text}</div>)}
+        : <TextWithTables key={k} text={x.text} className="" />)}
     </div>
   )
 }
