@@ -248,13 +248,17 @@ export function StudentHomework({ a }) {
               {right ? <span className="status s-open">Correct on try {right.attempt} · {pct(right.attempt === 1 ? 1 : a.resubmit_credit ?? 0.7)}</span>
                 : mine.length ? <span className="status">{mine.length} {mine.length === 1 ? 'try' : 'tries'} so far</span>
                 : <span className="muted small">Not submitted yet</span>}
+              {mine.length > 0 && <button className="link small" onClick={() => { const s = right || mine.at(-1); openInModeler(s.model, `Problem ${x.position}, try ${s.attempt}`) }}>
+                Open {right ? 'your correct model' : 'your last try'} in the modeler ↗</button>}
               {k && <span className="small">Key: <b>{k.status === 'optimal' ? num(k.value) : k.status}</b></span>}
+              {k && <button className="link small" onClick={() => openInModeler(k.model, `Key for problem ${x.position}`)}>Open the key ↗</button>}
             </div>
             {mine.length > 0 && (
-              <details className="small"><summary>Your tries</summary>
+              <details className="small"><summary>Your tries (open any one in the modeler)</summary>
                 <table className="tbl"><tbody>{mine.map((s) => (
                   <tr key={s.attempt}><td>Try {s.attempt}</td><td>{resultText(s.status, s.value)}</td><td className={s.correct ? 'ok' : ''}>{s.feedback}</td>
-                    <td className="muted">{new Date(s.submitted_at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</td></tr>
+                    <td className="muted">{new Date(s.submitted_at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</td>
+                    <td><button className="link small" onClick={() => openInModeler(s.model, `Problem ${x.position}, try ${s.attempt}`)}>Open ↗</button></td></tr>
                 ))}</tbody></table>
               </details>
             )}
