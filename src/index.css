@@ -203,3 +203,15 @@ details.archived summary { cursor: pointer; } details.card.archived .list-item {
 .badge.appeal-denied, .status.s-appeal-denied { background: #eceae5; color: var(--muted); }
 .badge.appeal-submitted, .status.s-appeal-submitted { background: var(--warn-soft); color: var(--warn); }
 .appeals .appeal-done { margin-bottom: .5rem; }
+.proj-subhead { display: flex; gap: 1.2rem; align-items: center; flex-wrap: wrap; margin-bottom: 1rem; min-height: 2.4rem; }
+.proj-subhead .proj-answer { margin-bottom: 0; }
+.proj-tries { display: inline-flex; gap: .4rem; align-items: center; font-size: 1.05rem; color: #c9cfdb; }
+.proj-tries button { font-size: 1rem; padding: .3rem .7rem; }
+.proj-opt { grid-template-columns: 2.2rem 1fr auto; }
+.proj-opt.chosen { background: #22304a; }
+.proj-opt.right.chosen { background: #1f5a3c; }
+.proj-chips { display: flex; flex-wrap: wrap; gap: .35rem; justify-content: flex-end; max-width: 45vw; }
+.proj-chip { background: #f4f2ec; color: #10151f; font-size: 1rem; font-weight: 700; border-radius: 99px; padding: .15rem .7rem; white-space: nowrap; }
+.proj-opt.dim .proj-chip { opacity: .9; }
+.proj-opt.dim { opacity: 1; }
+.proj-opt.dim > b, .proj-opt.dim > span:nth-child(2) { opacity: .45; }
