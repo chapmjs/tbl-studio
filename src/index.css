@@ -292,3 +292,11 @@ details.archived summary { cursor: pointer; } details.card.archived .list-item {
 .proj-modeler-head { display: flex; justify-content: space-between; align-items: center; font-size: 1.1rem; color: #cfd6e4; margin-bottom: .4rem; }
 .proj-modeler { margin-bottom: 90px; }
 .proj-answer .model-result .mr-bind { color: #d7f5df; }
+
+/* Tables in question text */
+.stem-table { border-collapse: collapse; margin: .5rem 0; font-size: .95em; }
+.stem-table th, .stem-table td { border: 1px solid var(--line, #d9d9d9); padding: .25rem .6rem; text-align: left; }
+.stem-table th { background: rgba(0, 0, 0, .04); font-weight: 600; }
+.stem-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.projector .stem-table th, .projector .stem-table td { border-color: #3a4557; padding: .35rem .9rem; }
+.projector .stem-table th { background: #1a2130; }
