@@ -74,7 +74,7 @@ function StudentCourse({ course }) {
               {a.peer_eval && a.peer_open && !data.peerDone.has(a.id) && <span className="badge peer-open">Peer evaluation open</span>}
               {data.appealState[a.id] && <span className={`badge appeal-${data.appealState[a.id]}`}>
                 {data.appealState[a.id] === 'approved' ? 'Appeal approved ✓' : data.appealState[a.id] === 'denied' ? 'Appeal decided' : 'Appeal under review'}</span>}</span>
-            <span className="muted small">{a.kind === 'rat' ? 'Readiness assurance' : 'Application exercise'}</span>
+            <span className="muted small">{a.kind === 'rat' ? 'Readiness assurance' : a.kind === 'hw' ? 'Homework' : 'Application exercise'}</span>
             <span className={`status s-${a.status}`}>{STATUS_LABEL[a.status]}</span>
           </Link>
         ))}
@@ -139,8 +139,8 @@ function Activities({ course }) {
           <Link key={a.id} to={`/i/${a.id}`} className="card list-item">
             <span>{a.title}</span>
             <span className="muted small">
-              {a.kind === 'rat' ? 'RAT (iRAT + tRAT)' : `Application exercise · ${a.feedback === 'simultaneous' ? 'simultaneous report' : 'scratch-off'}`}
-              {' · '}{a.questions?.[0]?.count ?? 0} questions
+              {a.kind === 'rat' ? 'RAT (iRAT + tRAT)' : a.kind === 'hw' ? 'Homework in the modeler' : `Application exercise · ${a.feedback === 'simultaneous' ? 'simultaneous report' : 'scratch-off'}`}
+              {' · '}{a.questions?.[0]?.count ?? 0} {a.kind === 'hw' ? 'problems' : 'questions'}
             </span>
             <span className={`status s-${a.status}`}>{STATUS_LABEL[a.status]}</span>
           </Link>
@@ -166,6 +166,7 @@ function Activities({ course }) {
         <select value={kind} onChange={(e) => setKind(e.target.value)}>
           <option value="rat">Readiness assurance test (iRAT → tRAT)</option>
           <option value="ae">Application exercise (team)</option>
+          <option value="hw">Homework in the optimization modeler (individual)</option>
         </select>
         {kind === 'ae' && (
           <select value={feedback} onChange={(e) => setFeedback(e.target.value)}>

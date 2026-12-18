@@ -9,6 +9,7 @@ import TeamQuestion from '../components/TeamQuestion'
 import Appeals from '../components/Appeals'
 import Notepad from '../components/Notepad'
 import PeerEval from '../components/PeerEval'
+import { StudentHomework } from './Homework'
 
 export default function StudentAssessment() {
   const { id } = useParams()
@@ -38,7 +39,8 @@ export default function StudentAssessment() {
   const { a, questions, team, submitted, makeup, makeupOpen } = base
 
   let body
-  if (makeupOpen && a.status !== 'irat') {
+  if (a.kind === 'hw') body = a.status === 'draft' ? <p className="card muted">This homework isn't open yet.</p> : <StudentHomework a={a} />
+  else if (makeupOpen && a.status !== 'irat') {
     body = (
       <>
         <div className="card warn">
@@ -68,7 +70,7 @@ export default function StudentAssessment() {
   )
 }
 
-const phase = (a) => a.status === 'closed' ? 'closed'
+const phase = (a) => a.kind === 'hw' ? (a.status === 'closed' ? 'closed' : 'Homework') : a.status === 'closed' ? 'closed'
   : a.kind === 'rat' ? (a.status === 'irat' ? 'Individual (iRAT)' : a.status === 'trat' ? 'Team (tRAT)' : '')
   : 'Team exercise'
 
