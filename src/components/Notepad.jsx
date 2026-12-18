@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import * as Y from 'yjs'
 import { supabase } from '../lib/supabase'
 import { toB64, fromB64 } from '../lib/format'
+import TeamPhotos from './TeamPhotos'
 
 /**
  * Shared team notepad. Edits are merged with Yjs (so two people typing at once
  * never overwrite each other), sent live over a Supabase broadcast channel, and
  * saved to the `notes` table a moment after typing stops.
  */
-export default function Notepad({ teamId, questionId, readOnly = false, placeholder, label = 'Team notepad', onReady, rows = 6 }) {
+export default function Notepad({ teamId, questionId, readOnly = false, placeholder, label = 'Team notepad', onReady, rows = 6, photos = true }) {
   const ta = useRef(null)
   const [status, setStatus] = useState('connecting')
   const ctx = useRef(null)
@@ -106,6 +107,7 @@ export default function Notepad({ teamId, questionId, readOnly = false, placehol
       <div className="notepad-head"><span>{label}</span><span className="muted small">{status}</span></div>
       <textarea ref={ta} onInput={onInput} readOnly={readOnly} rows={rows}
         placeholder={placeholder || 'Shared with your team in real time — work out the problem, show your reasoning…'} />
+      {photos && <TeamPhotos teamId={teamId} questionId={questionId} readOnly={readOnly} />}
     </div>
   )
 }

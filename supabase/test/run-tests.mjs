@@ -17,6 +17,8 @@ await db.exec(`
   create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
   create table storage.objects (id uuid default gen_random_uuid(), bucket_id text, name text);
   alter table storage.objects enable row level security;
+  grant usage on schema storage to authenticated;
+  grant select, insert, delete on storage.objects to authenticated;
   grant usage on schema public, auth to authenticated;
   grant execute on function auth.jwt() to authenticated;
   alter default privileges in schema public grant all on tables to authenticated;
@@ -184,6 +186,20 @@ ok(g7.points === 0 && g7.max_points === 0, 'open questions add no points');
 await as(I, `select reset_team_question($1,$2)`, [oq, t1]);
 ok((await as(I, `select * from open_answers where question_id=$1`, [oq])).rows.length === 0, 'reset clears the open answer');
 ok((await db.query(`select public from storage.buckets where id='question-images'`)).rows[0]?.public === true, 'image bucket created');
+
+console.log('Team photos');
+{
+  const path = `${t1}/${aq}/abc.jpg`
+  await as(S[0], `insert into storage.objects(bucket_id,name) values ('team-uploads',$1)`, [path]);
+  await expectError(S[2], `insert into storage.objects(bucket_id,name) values ('team-uploads',$1)`, [`${t1}/${aq}/evil.jpg`], /policy/, 'other team cannot upload into our folder');
+  await as(S[0], `insert into note_images(question_id,team_id,path) values ($1,$2,$3)`, [aq, t1, path]);
+  await expectError(S[0], `insert into note_images(question_id,team_id,path) values ($1,$2,$3)`, [aq, t1, `${t2}/${aq}/x.jpg`], /policy/, 'photo record must point into own team folder');
+  ok((await as(S[1], `select * from storage.objects where bucket_id='team-uploads'`)).rows.length === 1, 'teammate can view the photo');
+  ok((await as(S[2], `select * from storage.objects where bucket_id='team-uploads'`)).rows.length === 0, 'other team cannot view the photo');
+  ok((await as(I, `select * from storage.objects where bucket_id='team-uploads'`)).rows.length === 1, 'instructor can view the photo');
+  ok((await as(S[2], `select * from note_images`)).rows.length === 0, 'other team cannot see the photo record');
+  ok((await db.query(`select public from storage.buckets where id='team-uploads'`)).rows[0].public === false, 'team photo bucket is private');
+}
 
 console.log('Notes');
 await as(S[0], `insert into notes(question_id,team_id,doc,plain) values ($1,$2,'','hi')`, [aq, t1]);

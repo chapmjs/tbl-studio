@@ -117,6 +117,11 @@ Netlify and Cloudflare Pages also work: the build command is `npm run build` and
 
 ---
 
+## Team photos and the projector's Team work view
+Teams can add photos to their notepad (📷 Add photo — on a phone this offers the camera), e.g. of a whiteboard.
+Photos are private to the team and instructors, shrunk before upload, and stored in Supabase Storage.
+On the projector, **Team work** shows every team's notepad and photos for the current question; click a team to show it alone.
+
 ## Notes
 - **Security:** Students can never read answer keys while a question is live. All scoring happens in Postgres
   functions, and row-level security limits each student to their own team's data.

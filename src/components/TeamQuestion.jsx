@@ -3,6 +3,7 @@ import { rpc } from '../lib/supabase'
 import { letter } from '../lib/format'
 import Notepad from './Notepad'
 import RichStem from './RichStem'
+import TeamPhotos from './TeamPhotos'
 
 
 /**
@@ -43,6 +44,7 @@ function OpenQuestion({ question, assessment, team, data }) {
         <div className="open-done">
           <div className="small muted">Your team's answer (submitted by {data.members.find((m) => m.email === answer.submitted_by)?.name || answer.submitted_by}):</div>
           <div className="open-body">{answer.body}</div>
+          <TeamPhotos teamId={team.id} questionId={question.id} readOnly />
         </div>
       ) : (
         <>

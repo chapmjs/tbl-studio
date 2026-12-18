@@ -4,6 +4,7 @@ import { supabase, q, rpc } from '../lib/supabase'
 import { useLive, useLoad } from '../lib/hooks'
 import { letter } from '../lib/format'
 import RichStem from '../components/RichStem'
+import { photoUrls } from '../lib/photos'
 
 /**
  * Full-screen debrief view for the classroom projector.
@@ -40,6 +41,7 @@ export default function Projector() {
   const [pending, setPending] = useState(null) // { id, reveal } shown immediately while saving
   const [saveErr, setSaveErr] = useState(null)
   const [attemptFor, setAttemptFor] = useState({}) // question id → which try to show (1 = first choice)
+  const [teamWork, setTeamWork] = useState(false)  // show every team's notepad + photos
 
   if (err) return <div className="projector"><p className="error">{err}</p></div>
   if (!d) return <div className="projector muted">Loading…</div>
@@ -93,7 +95,7 @@ export default function Projector() {
       {saveErr && <div className="proj-error">Couldn't save: {saveErr}</div>}
       <RichStem stem={question.stem} className="proj-stem" imgClass="proj-img"
         after={question.image_url && <img className="proj-img" src={question.image_url} alt="" />} />
-      {question.kind === 'open' ? (
+      {teamWork ? <TeamWork question={question} teams={teams} /> : question.kind === 'open' ? (
         <>
           {stage === 'answer' && question.model_answer && <div className="proj-answer proj-model">Model answer: {question.model_answer}</div>}
           {stage === 'hidden'
@@ -157,8 +159,59 @@ export default function Projector() {
         <button className={stage === 'scores' ? 'on' : ''} onClick={() => setReveal('scores')}>Show team answers</button>
         <button className={stage === 'answer' ? 'on' : ''} onClick={() => setReveal('answer')}>Reveal answer</button>
         <span className="sep" />
+        <button className={teamWork ? 'on' : ''} onClick={() => setTeamWork(!teamWork)}>Team work</button>
+        <span className="sep" />
         <label><input type="checkbox" checked={missedOnly} onChange={(e) => { setMissedOnly(e.target.checked); setIdx(0) }} /> Missed questions only</label>
       </div>
     </div>
+  )
+}
+
+/** Every team's notepad and photos for one question; click a team to show it alone. */
+function TeamWork({ question, teams }) {
+  const [data, err, reload] = useLoad(async () => {
+    const [notes, imgs] = await Promise.all([
+      q(supabase.from('notes').select('team_id, plain').eq('question_id', question.id)),
+      q(supabase.from('note_images').select('*').eq('question_id', question.id).order('created_at')).catch(() => []),
+    ])
+    const urls = await photoUrls(imgs.map((r) => r.path)).catch(() => ({}))
+    return {
+      text: Object.fromEntries(notes.map((n) => [n.team_id, n.plain])),
+      photos: imgs.reduce((m, r) => { (m[r.team_id] ||= []).push(urls[r.path]); return m }, {}),
+    }
+  }, [question.id])
+  useLive(`teamwork-${question.id}`, [{ table: 'notes', filter: `question_id=eq.${question.id}` },
+    { table: 'note_images', filter: `question_id=eq.${question.id}` }], reload)
+  const [one, setOne] = useState(null) // index into teams, or null for the grid
+  if (err) return <p className="error">{err}</p>
+  if (!data) return <p className="muted">Loading team work…</p>
+  const has = (t) => (data.text[t.id] || '').trim() || (data.photos[t.id] || []).length
+  const card = (t, big) => (
+    <div key={t.id} className={`tw-card ${big ? 'big' : ''} ${has(t) ? '' : 'empty'}`} onClick={big ? undefined : () => setOne(teams.indexOf(t))}>
+      <div className="tn">{t.name}</div>
+      {(data.text[t.id] || '').trim() ? <div className="tw-text">{data.text[t.id]}</div> : <div className="tw-text muted">No notes</div>}
+      {(data.photos[t.id] || []).length > 0 && (
+        <div className="tw-photos">{data.photos[t.id].filter(Boolean).map((u, i) => <img key={i} src={u} alt="" />)}</div>
+      )}
+    </div>
+  )
+  if (one != null) {
+    const t = teams[one]
+    return (
+      <div className="tw-spot">
+        <div className="tw-nav">
+          <button onClick={() => setOne(null)}>All teams</button>
+          <button disabled={one === 0} onClick={() => setOne(one - 1)}>← {teams[one - 1]?.name || ''}</button>
+          <button disabled={one === teams.length - 1} onClick={() => setOne(one + 1)}>{teams[one + 1]?.name || ''} →</button>
+        </div>
+        {card(t, true)}
+      </div>
+    )
+  }
+  return (
+    <>
+      <p className="tw-hint">Click a team to show its work on its own.</p>
+      <div className="tw-grid">{teams.map((t) => card(t, false))}</div>
+    </>
   )
 }

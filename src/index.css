@@ -238,3 +238,25 @@ details.archived summary { cursor: pointer; } details.card.archived .list-item {
 .q-img.small-img { max-height: 200px; }
 .proj-stem .proj-img { margin: .8rem 0; }
 .proj-stem .stem-text { white-space: pre-wrap; }
+.team-photos { margin-top: .5rem; }
+.photo-strip { display: flex; flex-wrap: wrap; gap: .6rem; margin-bottom: .4rem; }
+.photo { display: flex; flex-direction: column; align-items: flex-start; }
+.photo img { height: 110px; max-width: 220px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); cursor: zoom-in; }
+.photo-missing { width: 110px; height: 110px; background: #eee; border-radius: 8px; }
+.small-btn { font-size: .88rem; padding: .3rem .7rem; cursor: pointer; }
+.lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: grid; place-items: center; z-index: 50; cursor: zoom-out; }
+.lightbox img { max-width: 95vw; max-height: 92vh; border-radius: 8px; }
+.tw-hint { color: #9aa3b5; font-size: 1rem; margin: 0 0 .6rem; }
+.tw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: .8rem; }
+.tw-card { background: #1a2130; border: 2px solid #3a4557; border-radius: 12px; padding: .8rem 1rem; cursor: pointer; max-height: 46vh; overflow: hidden; }
+.tw-card:hover { border-color: #5b8fd6; }
+.tw-card.empty { opacity: .5; }
+.tw-card .tn { font-size: 1rem; color: #9aa3b5; font-weight: 700; margin-bottom: .3rem; }
+.tw-text { white-space: pre-wrap; font-size: 1.1rem; line-height: 1.35; }
+.tw-photos { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .5rem; }
+.tw-photos img { height: 120px; border-radius: 8px; background: #fff; }
+.tw-card.big { cursor: default; max-height: none; }
+.tw-card.big .tn { font-size: 1.5rem; color: #f4f2ec; }
+.tw-card.big .tw-text { font-size: 1.6rem; }
+.tw-card.big .tw-photos img { height: auto; max-height: 48vh; max-width: 100%; cursor: zoom-in; }
+.tw-nav { display: flex; gap: .5rem; margin-bottom: .8rem; }
