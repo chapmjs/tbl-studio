@@ -116,3 +116,4 @@ export async function rpc(name, args) {
   console.log('rpc', name, args); return null
 }
 export async function q(b) { const { data } = await b; return data }
+export async function attachModels(questions) { return questions }

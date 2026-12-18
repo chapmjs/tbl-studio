@@ -5,12 +5,13 @@ const IMG = /^\s*image\s*:\s*(\S+)\s*$/i
 export function stemParts(stem = '') {
   const parts = []
   let buf = []
+  const push = () => { const t = buf.join('\n').replace(/^\n+|\n+$/g, ''); if (t.trim()) parts.push({ text: t }); buf = [] }
   for (const line of stem.split('\n')) {
     const m = line.match(IMG)
-    if (m) { if (buf.length) parts.push({ text: buf.join('\n') }); buf = []; parts.push({ img: m[1] }) }
+    if (m) { push(); parts.push({ img: m[1] }) }
     else buf.push(line)
   }
-  if (buf.length) parts.push({ text: buf.join('\n') })
+  push()
   return parts
 }
 

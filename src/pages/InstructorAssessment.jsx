@@ -146,10 +146,16 @@ function Controls({ d, reload }) {
     }
     catch (x) { setErr(x.message) }
   }
+  const hideAll = () => q(supabase.from('questions').update({ reveal: 'hidden' }).eq('assessment_id', a.id).neq('reveal', 'hidden'))
   const set = async (patch, warn) => {
     if (warn && !confirm(warn)) return
-    try { await q(supabase.from('assessments').update(patch).eq('id', a.id)); reload() } catch (x) { setErr(x.message) }
+    try {
+      // Opening an activity starts every question hidden, so leftovers from testing never leak answers.
+      if (patch.status && ['irat', 'trat', 'open'].includes(patch.status) && ['draft', 'closed'].includes(a.status)) await hideAll()
+      await q(supabase.from('assessments').update(patch).eq('id', a.id)); reload()
+    } catch (x) { setErr(x.message) }
   }
+  const revealed = d.questions.filter((x) => x.reveal !== 'hidden').length
   const steps = a.kind === 'rat'
     ? [['draft', 'Draft'], ['irat', 'Open iRAT'], ['trat', 'Start tRAT'], ['closed', 'Close']]
     : [['draft', 'Draft'], ['open', 'Open'], ['closed', 'Close']]
@@ -185,6 +191,12 @@ function Controls({ d, reload }) {
         {a.peer_eval && <label className="check"><input type="checkbox" checked={a.peer_released} onChange={(e) => set({ peer_released: e.target.checked })} /> Release peer feedback to students</label>}
       </div>
       {missingKeys > 0 && <p className="warn-text small">{missingKeys} question(s) have no answer key.</p>}
+      {revealed > 0 && a.status !== 'closed' && (
+        <p className="warn-text small">
+          {revealed} question(s) are past the "Question" step on the projector — students may see team answers or the correct answer for them.{' '}
+          <button className="link" onClick={async () => { try { await hideAll(); reload() } catch (x) { setErr(x.message) } }}>Hide all answers</button>
+        </p>
+      )}
       {err && <p className="error">{err}</p>}
     </div>
   )
@@ -265,7 +277,7 @@ function QuestionEditor({ d, reload }) {
       <h3>Questions</h3>
       <p className="muted small">
         Paste questions as text: a numbered stem, then lettered options. Mark the correct option with <code>*</code> or
-        add a line <code>Answer: C</code>. Questions can have 2–8 options; each is worth as many points as it has options.
+        add a line <code>Answer: C</code>. Leave a blank line inside the question text to start a new paragraph. Questions can have 2–8 options; each is worth as many points as it has options.
         {a.kind === 'ae' && <> A question with <b>no options</b> is open-response: teams write and submit an answer
           (not scored). Add <code>Answer: …</code> under it for a model answer to show when you reveal.</>}
         {' '}To add a picture, click in the question's text where it should go, then <b>📷 Add image</b> under that question

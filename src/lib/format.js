@@ -26,11 +26,19 @@ export function parseQuestions(text, { allowOpen = true } = {}) {
   const ansTextRe = /^\s*(?:model\s+)?answer\s*[:=]\s*(.+)$/i
   const imgRe = /^\s*image\s*:\s*(\S+)\s*$/i
   const numRe = /^\s*(?:Q(?:uestion)?\s*)?(\d+)\s*[.)]\s*(.*)$/i
-  const flush = () => { if (cur) out.push(cur); cur = null }
+  const tidy = (t) => t.replace(/\n{3,}/g, '\n\n').replace(/^\n+|\n+$/g, '')
+  const flush = () => {
+    if (cur) { cur.stem = tidy(cur.stem); if (cur.model != null) cur.model = tidy(cur.model); out.push(cur) }
+    cur = null
+  }
 
   lines.forEach((raw, ln) => {
     const line = raw.trimEnd()
-    if (!line.trim()) return
+    if (!line.trim()) {
+      // A blank line inside the question text (or model answer) starts a new paragraph.
+      if (cur && !cur.options.length) { if (cur.model != null) cur.model += '\n'; else cur.stem += '\n' }
+      return
+    }
     let m
     if ((m = line.match(imgRe)) && cur) {
       if (!cur.options.length && cur.model == null) {        // inside the question text: keep it in place
