@@ -270,3 +270,14 @@ details.archived summary { cursor: pointer; } details.card.archived .list-item {
 .peer-banner { display: flex; gap: 1rem; align-items: center; justify-content: space-between; flex-wrap: wrap; background: var(--accent-soft); border-color: #c8dbea; }
 .peer-ctl { margin-top: .6rem; padding-top: .6rem; border-top: 1px solid var(--line); }
 .badge.peer-open { background: var(--accent-soft); color: var(--accent); }
+
+/* Team models (optimization modeler in application exercises) */
+.model-result { margin: .4rem 0; }
+.model-result .mr-value { font-size: 1.4rem; font-weight: 700; }
+.model-result .mr-plan { display: flex; flex-wrap: wrap; gap: .2rem .9rem; }
+.model-result .mr-bind { font-size: .85rem; color: var(--muted, #667); }
+.model-result.compact .mr-value { font-size: 1rem; }
+.mr-status.bad { color: #b4532a; font-weight: 600; margin: .4rem 0; }
+.proj-open .model-result .mr-value { font-size: 2rem; }
+.proj-open .model-result .mr-plan { font-size: 1.2rem; }
+.proj-open .model-result .mr-bind { font-size: 1rem; color: #9aa3b5; }

@@ -5,6 +5,8 @@ import { useLive, useLoad } from '../lib/hooks'
 import { letter } from '../lib/format'
 import RichStem from '../components/RichStem'
 import { photoUrls } from '../lib/photos'
+import { ModelResult } from '../components/TeamModel'
+import { num } from '../lib/modeler'
 
 /**
  * Full-screen debrief view for the classroom projector.
@@ -23,19 +25,23 @@ export default function Projector() {
       rpc('team_question_scores', { p_assessment: id }),
     ])
     const ids = questions.map((x) => x.id)
-    const [keys, progress, open] = ids.length ? await Promise.all([
+    const [keys, progress, open, models] = ids.length ? await Promise.all([
       q(supabase.from('answer_keys').select('*').in('question_id', ids)),
       q(supabase.from('team_progress').select('question_id, team_id, tried').in('question_id', ids)),
       questions.some((x) => x.kind === 'open')
         ? q(supabase.from('open_answers').select('*').in('question_id', ids)).catch(() => []) : [],
-    ]) : [[], [], []]
+      questions.some((x) => x.kind === 'model')
+        ? q(supabase.from('team_models').select('*').in('question_id', ids)).catch(() => []) : [],
+    ]) : [[], [], [], []]
     const openBy = {}
     for (const r of open) (openBy[r.question_id] ||= {})[r.team_id] = r.body
+    const modelBy = {}
+    for (const r of models) (modelBy[r.question_id] ||= {})[r.team_id] = r.result
     const tried = {}
     for (const p of progress) (tried[p.question_id] ||= {})[p.team_id] = p.tried || []
-    return { a, questions, teams, grid, tried, openBy, keys: Object.fromEntries(keys.map((k) => [k.question_id, k.correct])) }
+    return { a, questions, teams, grid, tried, openBy, modelBy, keys: Object.fromEntries(keys.map((k) => [k.question_id, k.correct])) }
   }, [id])
-  useLive('projector', [{ table: 'team_progress' }, { table: 'appeals' }, { table: 'open_answers' }, { table: 'questions', filter: `assessment_id=eq.${id}` }], reload)
+  useLive('projector', [{ table: 'team_progress' }, { table: 'appeals' }, { table: 'open_answers' }, { table: 'team_models' }, { table: 'questions', filter: `assessment_id=eq.${id}` }], reload)
   const [idx, setIdx] = useState(0)
   const [missedOnly, setMissedOnly] = useState(false)
   const [pending, setPending] = useState(null) // { id, reveal } shown immediately while saving
@@ -95,7 +101,9 @@ export default function Projector() {
       {saveErr && <div className="proj-error">Couldn't save: {saveErr}</div>}
       <RichStem stem={question.stem} className="proj-stem" imgClass="proj-img"
         after={question.image_url && <img className="proj-img" src={question.image_url} alt="" />} />
-      {teamWork ? <TeamWork question={question} teams={teams} /> : question.kind === 'open' ? (
+      {teamWork ? <TeamWork question={question} teams={teams} /> : question.kind === 'model' ? (
+        <ModelCompare question={question} teams={teams} results={d.modelBy[question.id] || {}} stage={stage} />
+      ) : question.kind === 'open' ? (
         <>
           {stage === 'answer' && question.model_answer && (
             <div className="proj-answer proj-model"><div>Model answer</div><RichStem stem={question.model_answer} className="proj-model-body" imgClass="proj-img" /></div>
@@ -166,6 +174,34 @@ export default function Projector() {
         <label><input type="checkbox" checked={missedOnly} onChange={(e) => { setMissedOnly(e.target.checked); setIdx(0) }} /> Missed questions only</label>
       </div>
     </div>
+  )
+}
+
+/** Team models side by side. Step 1: who has submitted; step 2: every team's result; step 3: plus the model answer. */
+function ModelCompare({ question, teams, results, stage }) {
+  const key = (r) => !r ? '' : r.status === 'optimal' ? num(r.value) : r.status
+  const counts = {}
+  for (const t of teams) { const k = key(results[t.id]); if (k) counts[k] = (counts[k] || 0) + 1 }
+  const top = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]
+  const agree = top && top[1] > 1 ? top[0] : null
+  return (
+    <>
+      {stage === 'answer' && question.model_answer && (
+        <div className="proj-answer proj-model"><div>Model answer</div><RichStem stem={question.model_answer} className="proj-model-body" imgClass="proj-img" /></div>
+      )}
+      {stage === 'hidden'
+        ? <div className="proj-teams">{teams.map((t) => (
+            <div key={t.id} className={`proj-team ${results[t.id] ? 'done' : ''}`}><div className="tn">{t.name}</div><div className="tv">{results[t.id] ? '✓' : ''}</div></div>
+          ))}</div>
+        : <>
+            {Object.keys(counts).length > 1 && <div className="proj-subhead"><span className="proj-tries">Teams found {Object.keys(counts).length} different answers</span></div>}
+            <div className="proj-open-grid">{teams.map((t) => {
+              const r = results[t.id]
+              return <div key={t.id} className={`proj-open ${r ? '' : 'empty'} ${r && key(r) === agree ? 'same' : ''}`}>
+                <div className="tn">{t.name}</div>{r ? <ModelResult result={r} /> : <div className="ob">No model yet</div>}</div>
+            })}</div>
+          </>}
+    </>
   )
 }
 

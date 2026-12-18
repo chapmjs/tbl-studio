@@ -6,6 +6,8 @@ import { letter, parseQuestions, questionsToText, downloadCsv, keyCheck } from '
 import { STATUS_LABEL } from './Course'
 import RichStem, { plainStem } from '../components/RichStem'
 import { InstructorHomework } from './Homework'
+import { ModelResult } from '../components/TeamModel'
+import { openInModeler } from '../lib/modeler'
 
 export default function InstructorAssessment() {
   const { id } = useParams()
@@ -14,7 +16,7 @@ export default function InstructorAssessment() {
     if (a.kind === 'hw') return { a, questions: [] }
     const questions = await attachModels(await q(supabase.from('questions').select('*').eq('assessment_id', id).order('position')))
     const ids = questions.map((x) => x.id)
-    const [keys, teams, roster, subs, irat, appeals, grid, makeups, openAnswers] = await Promise.all([
+    const [keys, teams, roster, subs, irat, appeals, grid, makeups, openAnswers, teamModels] = await Promise.all([
       ids.length ? q(supabase.from('answer_keys').select('*').in('question_id', ids)) : [],
       q(supabase.from('teams').select('*').eq('course_id', a.course_id).order('name')),
       q(supabase.from('enrollments').select('email, name, team_id').eq('course_id', a.course_id)),
@@ -24,13 +26,14 @@ export default function InstructorAssessment() {
       rpc('team_question_scores', { p_assessment: id }),
       a.kind === 'rat' ? q(supabase.from('irat_makeups').select('*').eq('assessment_id', id)).catch(() => []) : [],
       questions.some((x) => x.kind === 'open') ? q(supabase.from('open_answers').select('*').in('question_id', ids)).catch(() => []) : [],
+      questions.some((x) => x.kind === 'model') ? q(supabase.from('team_models').select('*').in('question_id', ids)).catch(() => []) : [],
     ])
-    return { a, questions, keys: Object.fromEntries(keys.map((k) => [k.question_id, k.correct])), teams, roster, subs, irat, appeals, grid, makeups, openAnswers }
+    return { a, questions, keys: Object.fromEntries(keys.map((k) => [k.question_id, k.correct])), teams, roster, subs, irat, appeals, grid, makeups, openAnswers, teamModels }
   }, [id])
   useLive('instructor', [
     { table: 'assessments', filter: `id=eq.${id}` }, { table: 'team_progress' }, { table: 'team_attempts' },
     { table: 'appeals' }, { table: 'burns' }, { table: 'irat_submissions', filter: `assessment_id=eq.${id}` },
-    { table: 'irat_makeups', filter: `assessment_id=eq.${id}` }, { table: 'open_answers' },
+    { table: 'irat_makeups', filter: `assessment_id=eq.${id}` }, { table: 'open_answers' }, { table: 'team_models' },
   ], reload)
 
   if (err) return <p className="error">{err}</p>
@@ -234,8 +237,8 @@ function QuestionEditor({ d, reload }) {
     parsed.questions.every((p, i) => p.options.length === questions[i].options.length && p.kind === (questions[i].kind || 'mc'))
   const row = (p) => ({ stem: p.stem, options: p.options, kind: p.kind, image_url: p.image || null })
   const syncModels = async (pairs) => {          // [[question id, parsed question]]
-    const up = pairs.filter(([, p]) => p.kind === 'open' && p.model).map(([id, p]) => ({ question_id: id, body: p.model }))
-    const drop = pairs.filter(([, p]) => !(p.kind === 'open' && p.model)).map(([id]) => id)
+    const up = pairs.filter(([, p]) => p.kind !== 'mc' && p.model).map(([id, p]) => ({ question_id: id, body: p.model }))
+    const drop = pairs.filter(([, p]) => !(p.kind !== 'mc' && p.model)).map(([id]) => id)
     if (up.length) await q(supabase.from('model_answers').upsert(up))
     if (drop.length) await q(supabase.from('model_answers').delete().in('question_id', drop))
   }
@@ -297,7 +300,9 @@ function QuestionEditor({ d, reload }) {
         Paste questions as text: a numbered stem, then lettered options. Mark the correct option with <code>*</code> or
         add a line <code>Answer: C</code>. Leave a blank line inside the question text to start a new paragraph. Questions can have 2–8 options; each is worth as many points as it has options.
         {a.kind === 'ae' && <> A question with <b>no options</b> is open-response: teams write and submit an answer
-          (not scored). Add <code>Answer: …</code> under it for a model answer to show when you reveal.</>}
+          (not scored). Add <code>Answer: …</code> under it for a model answer to show when you reveal.
+          Add a line <code>Modeler</code> under a question with no options to have teams build and submit a model in the
+          optimization modeler instead; on the projector you compare every team's plan side by side.</>}
         {' '}To add a picture, click in the question's text where it should go, then <b>📷 Add image</b> under that question
         in the preview. Each picture is a line <code>Image: link</code>, so you can move it by moving that line.
       </p>
@@ -310,6 +315,7 @@ function QuestionEditor({ d, reload }) {
             <div key={i} className="pq">
               <div className="pq-head"><b>{i + 1}.</b>
                 {p.kind === 'open' && <span className="tag-open">open response</span>}
+                {p.kind === 'model' && <span className="tag-open">team model in the modeler</span>}
                 {check.longestSet.has(p) && <span className="tag-long" title="The correct answer is the longest option">longest</span>}
               </div>
               <PreviewText text={p.stem} images={p.images} offset={0} onRemove={removeLine} />
@@ -496,14 +502,14 @@ function ReviewGrid({ d, reload }) {
             {rows.map(({ x, missed, answered, iratPct, teamPct }) => (
               <tr key={x.id} className={open === x.id ? 'sel' : ''} onClick={() => setOpen(open === x.id ? null : x.id)}>
                 <td><b>{x.position}</b></td>
-                <td>{x.kind === 'open' ? <span className="muted small">open</span> : keys[x.id] != null ? letter(keys[x.id]) : '?'}</td>
+                <td>{x.kind !== 'mc' && x.kind ? <span className="muted small">{x.kind}</span> : keys[x.id] != null ? letter(keys[x.id]) : '?'}</td>
                 {a.kind === 'rat' && <td>{pct(iratPct)}</td>}
                 <td>{pct(teamPct)}</td>
                 <td>{missed ? <b className="warn-text">{missed}/{answered}</b> : <span className="muted">0/{answered}</span>}</td>
                 {teams.map((t) => {
                   const c = cell(x.id, t.id)
                   if (!c || (!c.solved && !c.tries)) return <td key={t.id} className="c-empty">·</td>
-                  if (x.kind === 'open') return <td key={t.id} className="c-full" title="Answer submitted">✓</td>
+                  if (x.kind === 'open' || x.kind === 'model') return <td key={t.id} className="c-full" title="Answer submitted">✓</td>
                   const label = a.feedback === 'simultaneous' ? letter(c.first_choice) : `${c.points}`
                   const cls = !c.solved ? 'c-work' : c.points === c.max_points ? 'c-full' : c.points > 0 ? 'c-part' : 'c-zero'
                   return <td key={t.id} className={cls} title={`${c.tries} tries${c.burns ? ` · ${c.burns} burn` : ''}${c.appeal_status ? ` · appeal ${c.appeal_status}` : ''}`}>
@@ -523,9 +529,9 @@ function ReviewGrid({ d, reload }) {
 
 function QuestionDetail({ d, question, reload }) {
   const { teams, grid, keys, irat, a } = d
-  if (question.kind === 'open') {
+  if (question.kind === 'open' || question.kind === 'model') {
     const reset = async (tid) => {
-      if (!confirm('Erase this team\'s submitted answer so they can redo it?')) return
+      if (!confirm(`Erase this team's submitted ${question.kind === 'model' ? 'model' : 'answer'} so they can redo it?`)) return
       await rpc('reset_team_question', { p_question: question.id, p_team: tid }); reload()
     }
     return (
@@ -533,6 +539,17 @@ function QuestionDetail({ d, question, reload }) {
         <div className="inline-stem"><b>{question.position}.</b> <RichStem stem={question.stem} imgClass="q-img small-img" /></div>
         {question.model_answer && <div className="small ok"><b>Model answer:</b> <RichStem stem={question.model_answer} imgClass="q-img small-img" /></div>}
         {teams.map((t) => {
+          if (question.kind === 'model') {
+            const m = d.teamModels.find((x) => x.question_id === question.id && x.team_id === t.id)
+            return (
+              <div key={t.id} className="open-row small">
+                <b>{t.name}:</b> {m ? <>
+                  <ModelResult result={m.result} compact />
+                  <button className="link" onClick={() => openInModeler(m.model, `${t.name} model`)}>open in modeler ↗</button>{' '}
+                  <button className="link danger" onClick={() => reset(t.id)}>reset</button></> : <span className="muted">no model yet</span>}
+              </div>
+            )
+          }
           const ans = d.openAnswers.find((x) => x.question_id === question.id && x.team_id === t.id)
           return (
             <div key={t.id} className="open-row small">

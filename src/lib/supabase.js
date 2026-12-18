@@ -28,9 +28,10 @@ export async function q(builder) {
  * table. Students only get the ones you've revealed; instructors get all of them.
  */
 export async function attachModels(questions) {
-  const ids = questions.filter((x) => x.kind === 'open').map((x) => x.id)
+  const isText = (x) => x.kind === 'open' || x.kind === 'model'
+  const ids = questions.filter(isText).map((x) => x.id)
   if (!ids.length) return questions
   const { data } = await supabase.from('model_answers').select('question_id, body').in('question_id', ids)
   const m = Object.fromEntries((data || []).map((r) => [r.question_id, r.body]))
-  return questions.map((x) => (x.kind === 'open' ? { ...x, model_answer: m[x.id] || null } : x))
+  return questions.map((x) => (isText(x) ? { ...x, model_answer: m[x.id] || null } : x))
 }
