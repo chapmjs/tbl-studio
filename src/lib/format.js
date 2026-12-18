@@ -34,6 +34,7 @@ export function parseQuestions(text, { allowOpen = true } = {}) {
 
   lines.forEach((raw, ln) => {
     const line = raw.trimEnd()
+    if (cur && line.trim() && !numRe.test(line)) cur.endLine = ln
     if (!line.trim()) {
       // A blank line inside the question text (or model answer) starts a new paragraph.
       if (cur && !cur.options.length) { if (cur.model != null) cur.model += '\n'; else cur.stem += '\n' }
@@ -41,7 +42,11 @@ export function parseQuestions(text, { allowOpen = true } = {}) {
     }
     let m
     if ((m = line.match(imgRe)) && cur) {
-      if (!cur.options.length && cur.model == null) {        // inside the question text: keep it in place
+      cur.endLine = ln
+      if (cur.model != null) {                                 // inside the model answer: hidden until you reveal
+        cur.model += `\nImage: ${m[1]}`; cur.images.push({ url: m[1], line: ln }); return
+      }
+      if (!cur.options.length) {                               // inside the question text: keep it in place
         cur.stem += `\nImage: ${m[1]}`; cur.images.push({ url: m[1], line: ln }); cur.lastStemLine = ln; return
       }
       cur.image = m[1]; cur.imageLine = ln; return          // after the options: shown under the question
@@ -56,8 +61,8 @@ export function parseQuestions(text, { allowOpen = true } = {}) {
         return
       }
     }
-    if ((m = line.match(numRe))) { flush(); cur = { stem: m[2].trim(), options: [], correct: null, line: ln, lastStemLine: ln, images: [] }; return }
-    if (!cur) { cur = { stem: line.trim(), options: [], correct: null, line: ln, lastStemLine: ln, images: [] }; return }
+    if ((m = line.match(numRe))) { flush(); cur = { stem: m[2].trim(), options: [], correct: null, line: ln, lastStemLine: ln, endLine: ln, images: [] }; return }
+    if (!cur) { cur = { stem: line.trim(), options: [], correct: null, line: ln, lastStemLine: ln, endLine: ln, images: [] }; return }
     if (cur.model != null) cur.model += '\n' + line.trim()
     else if (cur.options.length === 0) { cur.stem += '\n' + line.trim(); cur.lastStemLine = ln }
     else cur.options[cur.options.length - 1] += ' ' + line.trim()

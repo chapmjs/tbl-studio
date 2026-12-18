@@ -260,3 +260,10 @@ details.archived summary { cursor: pointer; } details.card.archived .list-item {
 .tw-card.big .tw-text { font-size: 1.6rem; }
 .tw-card.big .tw-photos img { height: auto; max-height: 48vh; max-width: 100%; cursor: zoom-in; }
 .tw-nav { display: flex; gap: .5rem; margin-bottom: .8rem; }
+.proj-model { font-weight: 400; }
+.proj-model > div:first-child { font-weight: 700; margin-bottom: .3rem; }
+.proj-model-body .stem-text { white-space: pre-wrap; }
+.model-reveal { font-weight: 400; }
+.model-reveal > div:first-child { font-weight: 700; margin-bottom: .3rem; }
+.model-reveal .stem { margin: 0; color: var(--ink); }
+.pq .model .pq-img img { max-height: 140px; }

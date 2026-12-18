@@ -53,7 +53,7 @@ function OpenQuestion({ question, assessment, team, data }) {
           <div className="inline"><button className="primary" disabled={busy} onClick={submit}>Submit team answer</button></div>
         </>
       )}
-      {revealed && <div className="flash-msg right">Model answer: {question.model_answer}</div>}
+      {revealed && <div className="flash-msg right model-reveal"><div>Model answer</div><RichStem stem={question.model_answer} className="stem" /></div>}
       {err && <p className="error">{err}</p>}
     </div>
   )

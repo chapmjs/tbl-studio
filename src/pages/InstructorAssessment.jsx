@@ -222,8 +222,8 @@ function QuestionEditor({ d, reload }) {
     if (drop.length) await q(supabase.from('model_answers').delete().in('question_id', drop))
   }
 
-  // Upload a picture and put an "Image:" line into question i's text — at the cursor if it is
-  // inside that question's text, otherwise at the end of the question text (above the options).
+  // Upload a picture and put an "Image:" line into question i — at the cursor if it is inside that
+  // question (text or model answer), otherwise at the end of the question text (above the options).
   const addImage = async (i, file) => {
     if (!file) return
     if (file.size > 5 * 1024 * 1024) { setMsg('Pictures must be under 5 MB.'); return }
@@ -237,7 +237,7 @@ function QuestionEditor({ d, reload }) {
       const lines = text.split('\n')
       const p = parsed.questions[i]
       const c = cursorLine.current
-      const at = c != null && c >= p.line && c <= p.lastStemLine ? c : p.lastStemLine
+      const at = c != null && c >= p.line && c <= p.endLine ? c : p.lastStemLine
       lines.splice(at + 1, 0, `Image: ${url}`)
       setText(lines.join('\n'))
     } catch (x) { setMsg(`Upload failed: ${x.message}`) } finally { setUploading(null) }
@@ -294,11 +294,12 @@ function QuestionEditor({ d, reload }) {
                 {p.kind === 'open' && <span className="tag-open">open response</span>}
                 {check.longestSet.has(p) && <span className="tag-long" title="The correct answer is the longest option">longest</span>}
               </div>
-              <PreviewStem p={p} onRemove={removeLine} />
+              <PreviewText text={p.stem} images={p.images} offset={0} onRemove={removeLine} />
               {p.image && <div className="pq-img"><img src={p.image} alt="" /><button className="link small danger" onClick={() => removeLine(p.imageLine)}>remove image</button></div>}
               {p.kind === 'mc'
                 ? <ol type="A">{p.options.map((o, j) => <li key={j} className={p.correct === j ? 'right' : ''}>{o}</li>)}</ol>
-                : p.model && <div className="small model">Model answer: {p.model}</div>}
+                : p.model && <div className="small model"><b>Model answer</b> (hidden until you reveal):
+                    <PreviewText text={p.model} images={p.images} offset={(p.stem.match(/^\s*image\s*:/gim) || []).length} onRemove={removeLine} /></div>}
               <label className="link small img-btn">
                 {uploading === i ? 'Uploading…' : '📷 Add image'}
                 <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" hidden disabled={uploading != null}
@@ -318,13 +319,13 @@ function QuestionEditor({ d, reload }) {
   )
 }
 
-/** Question text in the preview, with each picture in place and a remove link. */
-function PreviewStem({ p, onRemove }) {
+/** Question text (or model answer) in the preview, with each picture in place and a remove link. */
+function PreviewText({ text, images, offset, onRemove }) {
   const parts = []
-  let n = 0
-  for (const line of p.stem.split('\n')) {
+  let n = offset
+  for (const line of text.split('\n')) {
     const m = line.match(/^\s*image\s*:\s*(\S+)\s*$/i)
-    if (m) { const img = p.images[n++]; parts.push({ img: m[1], line: img?.line }) }
+    if (m) { const img = images[n++]; parts.push({ img: m[1], line: img?.line }) }
     else if (parts.length && parts[parts.length - 1].text != null) parts[parts.length - 1].text += '\n' + line
     else parts.push({ text: line })
   }
@@ -512,7 +513,7 @@ function QuestionDetail({ d, question, reload }) {
     return (
       <div className="detail">
         <div className="inline-stem"><b>{question.position}.</b> <RichStem stem={question.stem} imgClass="q-img small-img" /></div>
-        {question.model_answer && <p className="small ok">Model answer: {question.model_answer}</p>}
+        {question.model_answer && <div className="small ok"><b>Model answer:</b> <RichStem stem={question.model_answer} imgClass="q-img small-img" /></div>}
         {teams.map((t) => {
           const ans = d.openAnswers.find((x) => x.question_id === question.id && x.team_id === t.id)
           return (

@@ -97,7 +97,9 @@ export default function Projector() {
         after={question.image_url && <img className="proj-img" src={question.image_url} alt="" />} />
       {teamWork ? <TeamWork question={question} teams={teams} /> : question.kind === 'open' ? (
         <>
-          {stage === 'answer' && question.model_answer && <div className="proj-answer proj-model">Model answer: {question.model_answer}</div>}
+          {stage === 'answer' && question.model_answer && (
+            <div className="proj-answer proj-model"><div>Model answer</div><RichStem stem={question.model_answer} className="proj-model-body" imgClass="proj-img" /></div>
+          )}
           {stage === 'hidden'
             ? <div className="proj-teams">{teams.map((t) => {
                 const has = d.openBy[question.id]?.[t.id] != null
