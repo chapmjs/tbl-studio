@@ -559,8 +559,8 @@ function PeerPanel({ d }) {
           )
         })}</tbody>
       </table>
-      <p className="muted small">Rows highlighted where a student averages under 3. Students only see their own averages and
-        anonymous "to teammate" comments, and only after you tick "Release peer feedback".</p>
+      <p className="muted small">Rows highlighted where a student averages under 3. Students see only their own averages and
+        anonymous "to teammate" comments (on their course page, once 2+ teammates have rated them), while "Release peer feedback" is ticked.</p>
     </details>
   )
 }

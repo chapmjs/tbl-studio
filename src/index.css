@@ -196,3 +196,6 @@ details.archived summary { cursor: pointer; } details.card.archived .list-item {
 .badge.makeup { background: var(--warn-soft); color: var(--warn); }
 .makeups { margin-top: .8rem; border-top: 1px solid var(--line); padding-top: .6rem; }
 .makeups input[type=datetime-local] { padding: .25rem .4rem; font-size: .85rem; }
+.peer-mine .inline { gap: 1rem; }
+.peer-mine-row { border-top: 1px solid var(--line); padding: .5rem 0; }
+.peer-mine-row ul { margin: .3rem 0 0; }

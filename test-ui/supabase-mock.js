@@ -97,6 +97,9 @@ export async function rpc(name, args) {
   if (name === 'team_question_scores') return email === 'prof@byui.edu' ? grid : grid.filter((g) => g.team_id === 't1')
   if (name === 'assessment_scores') return db.enrollments.map((e) => ({ email: e.email, name: e.name, team_name: e.teams.name, irat: 7, irat_max: 14, irat_submitted: e.email < 'c', team_score: 9, team_max: 14 }))
   if (name === 'team_irat_spread') return [[0,0],[1,6],[2,4],[3,0]].map(([o, p]) => ({ question_id: 'q2', option_index: o, points: p, total: 10 }))
+  if (name === 'my_peer_summary') return [
+    { assessment_id: 'a1', title: 'Chapter 3 RAT', n: 3, prepared: 4.3, contributed: 3.7, comments: ['Great prep on Little\'s Law', 'Speak up more in discussion'] },
+    { assessment_id: 'a2', title: 'Process flow AE', n: 1, prepared: null, contributed: null, comments: [] }]
   if (name === 'peer_eval_open') return true
   if (name === 'peer_summary') return db.enrollments.map((e, i) => ({ email: e.email, name: e.name, team_name: e.teams.name, received: 2, prepared: [2.5, 4, 4.5, 5, 3.5][i], contributed: [3, 4, 5, 4.5, 4][i], given: i % 2, expected: 2 }))
   console.log('rpc', name, args); return null

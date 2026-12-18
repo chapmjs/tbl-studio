@@ -8,7 +8,7 @@ import IratForm from '../components/IratForm'
 import TeamQuestion from '../components/TeamQuestion'
 import Appeals from '../components/Appeals'
 import Notepad from '../components/Notepad'
-import PeerEval, { MyPeerFeedback } from '../components/PeerEval'
+import PeerEval from '../components/PeerEval'
 
 export default function StudentAssessment() {
   const { id } = useParams()
@@ -277,7 +277,6 @@ function Results({ a, questions, team, email }) {
       </table>
       {openNote && team && <Notepad teamId={team.id} questionId={openNote} readOnly />}
       {team && data.members && <PeerEval assessment={a} members={data.members} email={email} />}
-      <MyPeerFeedback assessment={a} />
     </div>
   )
 }

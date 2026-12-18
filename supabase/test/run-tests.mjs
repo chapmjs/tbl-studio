@@ -172,7 +172,7 @@ ok((await as(S[2], `select * from notes`)).rows.length === 0, 'other team cannot
 
 console.log('Peer evaluation');
 // RAT: both teams finished every question, so peer eval is open during the tRAT.
-await as(I, `update assessments set status='trat', scores_released=false where id=$1`, [rat]);
+await as(I, `update assessments set status='trat', scores_released=false, peer_released=false where id=$1`, [rat]);
 await expectError(S[0], `select submit_peer_eval($1,$2)`, [rat, [{ reviewee: S[2], prepared: 5, contributed: 5 }]], /Unknown teammate/, 'cannot rate someone on another team');
 await expectError(S[0], `select submit_peer_eval($1,$2)`, [rat, [{ reviewee: S[1], prepared: 6, contributed: 5 }]], /1.5|check/, 'ratings limited to 1-5');
 await as(S[0], `select submit_peer_eval($1,$2)`, [rat, [{ reviewee: S[1], prepared: 4, contributed: 2, comment_peer: 'Talk more!', comment_instructor: 'Was on phone' }]]);
@@ -183,6 +183,18 @@ await as(I, `update assessments set peer_released=true where id=$1`, [rat]);
 const fb = (await as(S[1], `select * from my_peer_feedback($1)`, [rat])).rows[0];
 ok(fb.n === 1 && Number(fb.contributed) === 2 && fb.comments[0] === 'Talk more!', 'released feedback shows averages + anonymous comment');
 ok(!JSON.stringify(fb).includes('phone'), 'private instructor comment not shown to student');
+{
+  const one = (await as(S[1], `select * from my_peer_summary($1)`, [course])).rows;
+  ok(one.length === 1 && one[0].n === 1 && one[0].prepared === null && one[0].comments.length === 0, 'course summary hides details with only 1 rating');
+  // A second teammate joins Team 1 and rates Ben too.
+  await as(I, `insert into enrollments values ($1,'e@byui.edu','Eve',$2)`, [course, t1]);
+  await as('e@byui.edu', `select submit_peer_eval($1,$2)`, [rat, [{ reviewee: S[0], prepared: 5, contributed: 5 }, { reviewee: S[1], prepared: 2, contributed: 4, comment_peer: 'Good ideas' }]]);
+  const two = (await as(S[1], `select * from my_peer_summary($1)`, [course])).rows[0];
+  ok(two.n === 2 && Number(two.prepared) === 3 && Number(two.contributed) === 3 && two.comments.length === 2, 'course summary shows averages + comments once 2 ratings');
+  ok(!JSON.stringify(two).includes('phone') && !JSON.stringify(two).includes('@'), 'summary has no reviewer names or private notes');
+  await expectError('stranger@byui.edu', `select * from my_peer_summary($1)`, [course], /Not enrolled/, 'outsiders cannot call it');
+  await db.query(`delete from peer_reviews where reviewer='e@byui.edu'`); await db.query(`delete from enrollments where email='e@byui.edu'`);
+}
 const ps = (await as(I, `select * from peer_summary($1,$2)`, [course, rat])).rows.find((r) => r.email === S[1]);
 ok(ps.received === 1 && Number(ps.prepared) === 4, 'instructor summary');
 const aeOpen = (await as(I, `insert into assessments(course_id,title,kind,status) values ($1,'AE 2','ae','open') returning id`, [course])).rows[0].id;

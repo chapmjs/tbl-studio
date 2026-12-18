@@ -52,6 +52,7 @@ function StudentCourse({ course }) {
   return (
     <>
       <p className="muted">Your team: <b>{data.team || 'not assigned yet'}</b></p>
+      <MyPeerFeedback course={course} />
       <div className="list">
         {data.list.length === 0 && <p className="muted">Nothing is open yet.</p>}
         {data.list.map((a) => (
@@ -297,6 +298,45 @@ function PeerOverview({ course }) {
         ))}</tbody>
       </table>
       <p className="muted small">Averages are 1–5 across every activity with peer evaluation turned on. Open an activity to see its comments.</p>
+    </div>
+  )
+}
+
+/** A student's own peer ratings across the course (anonymous; details once 2+ teammates have rated them). */
+function MyPeerFeedback({ course }) {
+  const [rows] = useLoad(() => rpc('my_peer_summary', { p_course: course.id }).catch(() => null), [course.id])
+  const [open, setOpen] = useState(false)
+  if (!rows || rows.length === 0) return null
+  const shown = rows.filter((r) => r.prepared != null)
+  const avg = (k) => {
+    const tot = shown.reduce((s, r) => s + Number(r[k]) * r.n, 0), n = shown.reduce((s, r) => s + r.n, 0)
+    return n ? (tot / n).toFixed(1) : '—'
+  }
+  return (
+    <div className="card peer-mine">
+      <div className="inline">
+        <h3 style={{ margin: 0 }}>Your peer feedback</h3>
+        <span className="spacer" />
+        <span>Came prepared <b>{avg('prepared')}</b>/5</span>
+        <span>Contributed <b>{avg('contributed')}</b>/5</span>
+        <button className="link small" onClick={() => setOpen(!open)}>{open ? 'Hide details' : 'Details & comments'}</button>
+      </div>
+      {open && (
+        <div className="peer-mine-list">
+          {rows.map((r) => (
+            <div key={r.assessment_id} className="peer-mine-row">
+              <div className="inline">
+                <b>{r.title}</b><span className="spacer" />
+                {r.prepared != null
+                  ? <span className="small">Prepared {r.prepared} · Contributed {r.contributed} <span className="muted">({r.n} ratings)</span></span>
+                  : <span className="muted small">Shown once at least 2 teammates have rated you</span>}
+              </div>
+              {r.comments.length > 0 && <ul className="small">{r.comments.map((c, i) => <li key={i}>“{c}”</li>)}</ul>}
+            </div>
+          ))}
+          <p className="muted small">Ratings are 1–5 from your teammates. You never see who said what. Averages include only activities with 2+ ratings.</p>
+        </div>
+      )}
     </div>
   )
 }
