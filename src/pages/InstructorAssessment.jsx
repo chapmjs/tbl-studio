@@ -7,7 +7,7 @@ import { STATUS_LABEL } from './Course'
 import RichStem, { plainStem } from '../components/RichStem'
 import { InstructorHomework } from './Homework'
 import { ModelResult } from '../components/TeamModel'
-import { openInModeler } from '../lib/modeler'
+import { openInModeler, keyRowFromFile, num } from '../lib/modeler'
 
 export default function InstructorAssessment() {
   const { id } = useParams()
@@ -16,7 +16,7 @@ export default function InstructorAssessment() {
     if (a.kind === 'hw') return { a, questions: [] }
     const questions = await attachModels(await q(supabase.from('questions').select('*').eq('assessment_id', id).order('position')))
     const ids = questions.map((x) => x.id)
-    const [keys, teams, roster, subs, irat, appeals, grid, makeups, openAnswers, teamModels] = await Promise.all([
+    const [keys, teams, roster, subs, irat, appeals, grid, makeups, openAnswers, teamModels, modelKeys] = await Promise.all([
       ids.length ? q(supabase.from('answer_keys').select('*').in('question_id', ids)) : [],
       q(supabase.from('teams').select('*').eq('course_id', a.course_id).order('name')),
       q(supabase.from('enrollments').select('email, name, team_id').eq('course_id', a.course_id)),
@@ -27,8 +27,9 @@ export default function InstructorAssessment() {
       a.kind === 'rat' ? q(supabase.from('irat_makeups').select('*').eq('assessment_id', id)).catch(() => []) : [],
       questions.some((x) => x.kind === 'open') ? q(supabase.from('open_answers').select('*').in('question_id', ids)).catch(() => []) : [],
       questions.some((x) => x.kind === 'model') ? q(supabase.from('team_models').select('*').in('question_id', ids)).catch(() => []) : [],
+      questions.some((x) => x.kind === 'model') ? q(supabase.from('model_keys').select('*').in('question_id', ids)).catch(() => []) : [],
     ])
-    return { a, questions, keys: Object.fromEntries(keys.map((k) => [k.question_id, k.correct])), teams, roster, subs, irat, appeals, grid, makeups, openAnswers, teamModels }
+    return { a, questions, keys: Object.fromEntries(keys.map((k) => [k.question_id, k.correct])), teams, roster, subs, irat, appeals, grid, makeups, openAnswers, teamModels, modelKeys }
   }, [id])
   useLive('instructor', [
     { table: 'assessments', filter: `id=eq.${id}` }, { table: 'team_progress' }, { table: 'team_attempts' },
@@ -53,6 +54,7 @@ export default function InstructorAssessment() {
       <div className="crumbs"><Link to={`/c/${a.course_id}`}>{a.courses?.name}</Link></div>
       <Title a={a} reload={reload} />
       <Controls d={d} reload={reload} />
+      {d.questions.some((x) => x.kind === 'model') && <ModelKeys d={d} reload={reload} />}
       {(!live || d.questions.length === 0) && <QuestionEditor d={d} reload={reload} />}
       {live && <>
         {a.kind === 'rat' && <IratProgress d={d} reload={reload} />}
@@ -219,6 +221,46 @@ function Controls({ d, reload }) {
         </p>
       )}
       {err && <p className="error">{err}</p>}
+    </div>
+  )
+}
+
+/** Keys for the modeler questions: upload the key model you built and exported from the modeler. */
+function ModelKeys({ d, reload }) {
+  const [msg, setMsg] = useState(null)
+  const files = useRef({})
+  const upload = async (x, f) => {
+    setMsg(null)
+    try { await q(supabase.from('model_keys').upsert(await keyRowFromFile(f, x.id))); reload() } catch (e) { setMsg(e.message) }
+  }
+  return (
+    <div className="card">
+      <h3>Keys for modeler questions</h3>
+      <p className="muted small">Build the key in the modeler, click Export, and upload the file here. On the projector, <b>Reveal answer</b> shows
+        the key's result, marks the teams that match it, and lets you show the key in the modeler for the debrief.
+        Students can see the key after you reveal that question.</p>
+      <table className="tbl small"><tbody>
+        {d.questions.filter((x) => x.kind === 'model').map((x) => {
+          const k = (d.modelKeys || []).find((r) => r.question_id === x.id)
+          return (
+            <tr key={x.id}>
+              <td><b>{x.position}.</b> {plainStem(x.stem).slice(0, 70)}</td>
+              <td>{k ? <>Key: <b>{k.status === 'optimal' ? `${k.sense === 'max' ? 'maximum' : 'minimum'} ${num(k.value)}` : k.status}</b></> : <span className="warn-text">no key</span>}</td>
+              <td className="inline">
+                <button onClick={() => files.current[x.id].click()}>{k ? 'Replace key…' : 'Upload key (.json)…'}</button>
+                <input ref={(el) => { files.current[x.id] = el }} type="file" accept=".json,application/json" hidden
+                  onChange={(e) => { if (e.target.files[0]) upload(x, e.target.files[0]); e.target.value = '' }} />
+                {k && <button onClick={() => openInModeler(k.model, `Key for question ${x.position}`)}>Open key ↗</button>}
+                {k && <button className="link danger" onClick={async () => {
+                  if (!confirm('Remove this key?')) return
+                  try { await q(supabase.from('model_keys').delete().eq('question_id', x.id)); reload() } catch (e) { setMsg(e.message) }
+                }}>remove</button>}
+              </td>
+            </tr>
+          )
+        })}
+      </tbody></table>
+      {msg && <p className="error">{msg}</p>}
     </div>
   )
 }

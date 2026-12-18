@@ -290,6 +290,11 @@ await expectError(S[2], `insert into team_models(question_id,team_id,model,resul
 await as(I, `select reset_team_question($1,$2)`, [tm, t1]);
 ok((await as(I, `select * from team_models where question_id=$1`, [tm])).rows.length === 0, 'reset clears the team model');
 await expectError(S[2], `select submit_team_model($1,'{"sense":"max","vars":[{"id":"K"}]}'::jsonb,$2::jsonb)`, [mq, res], /does not take a model|not open/, 'team models only for model questions in an open exercise');
+await as(I, `insert into model_keys values ($1,'max','optimal',4500,'{"sense":"max"}'::jsonb)`, [tm]);
+ok((await as(S[0], `select * from model_keys where question_id=$1`, [tm])).rows.length === 0, 'App Ex key hidden before the reveal');
+await as(I, `update questions set reveal='answer' where id=$1`, [tm]);
+ok((await as(S[0], `select * from model_keys where question_id=$1`, [tm])).rows.length === 1, 'App Ex key readable after the reveal');
+await expectError(S[0], `insert into model_keys values ($1,'max','optimal',1,'{}'::jsonb)`, [q1], /permission|denied|policy/i, 'students cannot write keys');
 
 console.log('Archiving');
 await as(I, `update assessments set archived_at=now() where id=$1`, [ae]);

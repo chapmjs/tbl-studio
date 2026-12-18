@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { supabase, q, rpc, attachModels } from '../lib/supabase'
 import { useLive, useLoad } from '../lib/hooks'
@@ -6,7 +6,8 @@ import { letter } from '../lib/format'
 import RichStem from '../components/RichStem'
 import { photoUrls } from '../lib/photos'
 import { ModelResult } from '../components/TeamModel'
-import { num } from '../lib/modeler'
+import { num, matchesKey, summarize } from '../lib/modeler'
+import ModelerView from '../components/ModelerView'
 
 /**
  * Full-screen debrief view for the classroom projector.
@@ -25,21 +26,24 @@ export default function Projector() {
       rpc('team_question_scores', { p_assessment: id }),
     ])
     const ids = questions.map((x) => x.id)
-    const [keys, progress, open, models] = ids.length ? await Promise.all([
+    const [keys, progress, open, models, mkeys] = ids.length ? await Promise.all([
       q(supabase.from('answer_keys').select('*').in('question_id', ids)),
       q(supabase.from('team_progress').select('question_id, team_id, tried').in('question_id', ids)),
       questions.some((x) => x.kind === 'open')
         ? q(supabase.from('open_answers').select('*').in('question_id', ids)).catch(() => []) : [],
       questions.some((x) => x.kind === 'model')
         ? q(supabase.from('team_models').select('*').in('question_id', ids)).catch(() => []) : [],
-    ]) : [[], [], [], []]
+      questions.some((x) => x.kind === 'model')
+        ? q(supabase.from('model_keys').select('*').in('question_id', ids)).catch(() => []) : [],
+    ]) : [[], [], [], [], []]
     const openBy = {}
     for (const r of open) (openBy[r.question_id] ||= {})[r.team_id] = r.body
     const modelBy = {}
-    for (const r of models) (modelBy[r.question_id] ||= {})[r.team_id] = r.result
+    for (const r of models) (modelBy[r.question_id] ||= {})[r.team_id] = r
+    const modelKey = Object.fromEntries(mkeys.map((k) => [k.question_id, k]))
     const tried = {}
     for (const p of progress) (tried[p.question_id] ||= {})[p.team_id] = p.tried || []
-    return { a, questions, teams, grid, tried, openBy, modelBy, keys: Object.fromEntries(keys.map((k) => [k.question_id, k.correct])) }
+    return { a, questions, teams, grid, tried, openBy, modelBy, modelKey, keys: Object.fromEntries(keys.map((k) => [k.question_id, k.correct])) }
   }, [id])
   useLive('projector', [{ table: 'team_progress' }, { table: 'appeals' }, { table: 'open_answers' }, { table: 'team_models' }, { table: 'questions', filter: `assessment_id=eq.${id}` }], reload)
   const [idx, setIdx] = useState(0)
@@ -102,7 +106,7 @@ export default function Projector() {
       <RichStem stem={question.stem} className="proj-stem" imgClass="proj-img"
         after={question.image_url && <img className="proj-img" src={question.image_url} alt="" />} />
       {teamWork ? <TeamWork question={question} teams={teams} /> : question.kind === 'model' ? (
-        <ModelCompare question={question} teams={teams} results={d.modelBy[question.id] || {}} stage={stage} />
+        <ModelCompare key={question.id} question={question} teams={teams} rows={d.modelBy[question.id] || {}} k={d.modelKey[question.id]} stage={stage} />
       ) : question.kind === 'open' ? (
         <>
           {stage === 'answer' && question.model_answer && (
@@ -177,8 +181,13 @@ export default function Projector() {
   )
 }
 
+const keyResult = (k) => { try { return summarize(k.model) } catch { return { status: k.status, value: k.value, x: {}, binding: [] } } }
+
 /** Team models side by side. Step 1: who has submitted; step 2: every team's result; step 3: plus the model answer. */
-function ModelCompare({ question, teams, results, stage }) {
+function ModelCompare({ question, teams, rows, k, stage }) {
+  const [shown, setShown] = useState(null)   // 'key' or a team id: shown in the modeler below
+  const results = Object.fromEntries(Object.entries(rows).map(([t, r]) => [t, r.result]))
+  useEffect(() => { if (shown) document.querySelector('.proj-modeler')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, [shown])
   const key = (r) => !r ? '' : r.status === 'optimal' ? num(r.value) : r.status
   const counts = {}
   for (const t of teams) { const k = key(results[t.id]); if (k) counts[k] = (counts[k] || 0) + 1 }
@@ -186,8 +195,13 @@ function ModelCompare({ question, teams, results, stage }) {
   const agree = top && top[1] > 1 ? top[0] : null
   return (
     <>
-      {stage === 'answer' && question.model_answer && (
-        <div className="proj-answer proj-model"><div>Model answer</div><RichStem stem={question.model_answer} className="proj-model-body" imgClass="proj-img" /></div>
+      {stage === 'answer' && (question.model_answer || k) && (
+        <div className="proj-answer proj-model">
+          <div>Answer</div>
+          {k && <div className="proj-key"><ModelResult result={keyResult(k)} />
+            <button className={shown === 'key' ? 'on' : ''} onClick={() => setShown(shown === 'key' ? null : 'key')}>{shown === 'key' ? 'Hide the key' : 'Show the key in the modeler'}</button></div>}
+          {question.model_answer && <RichStem stem={question.model_answer} className="proj-model-body" imgClass="proj-img" />}
+        </div>
       )}
       {stage === 'hidden'
         ? <div className="proj-teams">{teams.map((t) => (
@@ -197,10 +211,21 @@ function ModelCompare({ question, teams, results, stage }) {
             {Object.keys(counts).length > 1 && <div className="proj-subhead"><span className="proj-tries">Teams found {Object.keys(counts).length} different answers</span></div>}
             <div className="proj-open-grid">{teams.map((t) => {
               const r = results[t.id]
-              return <div key={t.id} className={`proj-open ${r ? '' : 'empty'} ${r && key(r) === agree ? 'same' : ''}`}>
-                <div className="tn">{t.name}</div>{r ? <ModelResult result={r} /> : <div className="ob">No model yet</div>}</div>
+              const hit = stage === 'answer' && k && r ? matchesKey(r, k) : null
+              return <div key={t.id} className={`proj-open ${r ? 'clickable' : 'empty'} ${r && key(r) === agree ? 'same' : ''} ${shown === t.id ? 'sel' : ''}`}
+                title={r ? 'Show this team\'s model in the modeler' : ''} onClick={() => r && setShown(shown === t.id ? null : t.id)}>
+                <div className="tn">{t.name}{hit != null && <span className={hit ? 'proj-match' : 'proj-nomatch'}>{hit ? ' ✓ matches the key' : ' ✗ differs from the key'}</span>}</div>
+                {r ? <ModelResult result={r} /> : <div className="ob">No model yet</div>}</div>
             })}</div>
+            {stage !== 'answer' && Object.keys(rows).length > 0 && <p className="proj-hint">Click a team to show its model in the modeler.</p>}
           </>}
+      {shown && (shown === 'key' ? k : rows[shown]) && (
+        <div className="proj-modeler">
+          <div className="proj-modeler-head">{shown === 'key' ? 'The key' : `${teams.find((t) => t.id === shown)?.name}'s model`}
+            <button onClick={() => setShown(null)}>Close</button></div>
+          <ModelerView ctx={`view-${question.id}`} model={shown === 'key' ? k.model : rows[shown].model} />
+        </div>
+      )}
     </>
   )
 }
