@@ -92,6 +92,8 @@ export const supabase = {
   from: (t) => new Query(t),
   channel: chan, removeChannel: () => {},
   rpc: async () => ({ data: null, error: null }),
+  storage: { from: () => ({ upload: async () => ({ error: null }),
+    getPublicUrl: () => ({ data: { publicUrl: 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="80"><rect width="300" height="80" fill="#fde68a"/><text x="20" y="48" font-size="22" font-family="sans-serif">uploaded figure</text></svg>') } }) }) },
   auth: {
     getSession: async () => ({ data: { session: localStorage.getItem('mockSignedOut') ? null : { user: { email, user_metadata: {} } } } }),
     signInWithOtp: async () => ({ error: null }), verifyOtp: async () => ({ error: { message: 'bad' } }),

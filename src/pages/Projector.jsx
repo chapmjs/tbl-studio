@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom'
 import { supabase, q, rpc } from '../lib/supabase'
 import { useLive, useLoad } from '../lib/hooks'
 import { letter } from '../lib/format'
+import RichStem from '../components/RichStem'
 
 /**
  * Full-screen debrief view for the classroom projector.
@@ -90,8 +91,8 @@ export default function Projector() {
         <span>{done}/{teams.length} teams done</span>
       </div>
       {saveErr && <div className="proj-error">Couldn't save: {saveErr}</div>}
-      <div className="proj-stem">{question.stem}</div>
-      {question.image_url && <img className="proj-img" src={question.image_url} alt="" />}
+      <RichStem stem={question.stem} className="proj-stem" imgClass="proj-img"
+        after={question.image_url && <img className="proj-img" src={question.image_url} alt="" />} />
       {question.kind === 'open' ? (
         <>
           {stage === 'answer' && question.model_answer && <div className="proj-answer proj-model">Model answer: {question.model_answer}</div>}

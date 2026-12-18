@@ -1,9 +1,10 @@
-import { Fragment, useMemo, useState } from 'react'
+import { Fragment, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { supabase, q, rpc } from '../lib/supabase'
 import { useLive, useLoad } from '../lib/hooks'
 import { letter, parseQuestions, questionsToText, downloadCsv, keyCheck } from '../lib/format'
 import { STATUS_LABEL } from './Course'
+import RichStem, { plainStem } from '../components/RichStem'
 
 export default function InstructorAssessment() {
   const { id } = useParams()
@@ -191,6 +192,8 @@ function QuestionEditor({ d, reload }) {
   const [text, setText] = useState(() => questionsToText(questions, keys))
   const [msg, setMsg] = useState(null)
   const [uploading, setUploading] = useState(null)
+  const cursorLine = useRef(null)   // last line the cursor was on in the text box
+  const trackCursor = (e) => { cursorLine.current = e.target.value.slice(0, e.target.selectionStart).split('\n').length - 1 }
   const parsed = useMemo(() => parseQuestions(text, { allowOpen: a.kind === 'ae' }), [text, a.kind])
   const check = useMemo(() => keyCheck(parsed.questions), [parsed])
   const hasWork = d.grid.some((g) => g.tries > 0 || g.solved) || d.subs.length > 0
@@ -198,7 +201,8 @@ function QuestionEditor({ d, reload }) {
     parsed.questions.every((p, i) => p.options.length === questions[i].options.length && p.kind === (questions[i].kind || 'mc'))
   const row = (p) => ({ stem: p.stem, options: p.options, kind: p.kind, image_url: p.image || null, model_answer: p.model || null })
 
-  // Upload a picture and put an "Image:" line into question i's text.
+  // Upload a picture and put an "Image:" line into question i's text — at the cursor if it is
+  // inside that question's text, otherwise at the end of the question text (above the options).
   const addImage = async (i, file) => {
     if (!file) return
     if (file.size > 5 * 1024 * 1024) { setMsg('Pictures must be under 5 MB.'); return }
@@ -211,14 +215,13 @@ function QuestionEditor({ d, reload }) {
       const url = supabase.storage.from('question-images').getPublicUrl(path).data.publicUrl
       const lines = text.split('\n')
       const p = parsed.questions[i]
-      if (p.imageLine != null) lines[p.imageLine] = `Image: ${url}`
-      else lines.splice(p.line + 1, 0, `Image: ${url}`)
+      const c = cursorLine.current
+      const at = c != null && c >= p.line && c <= p.lastStemLine ? c : p.lastStemLine
+      lines.splice(at + 1, 0, `Image: ${url}`)
       setText(lines.join('\n'))
     } catch (x) { setMsg(`Upload failed: ${x.message}`) } finally { setUploading(null) }
   }
-  const removeImage = (i) => {
-    const lines = text.split('\n'); lines.splice(parsed.questions[i].imageLine, 1); setText(lines.join('\n'))
-  }
+  const removeLine = (ln) => { const lines = text.split('\n'); lines.splice(ln, 1); setText(lines.join('\n')) }
 
   const save = async () => {
     setMsg(null)
@@ -254,23 +257,27 @@ function QuestionEditor({ d, reload }) {
         add a line <code>Answer: C</code>. Questions can have 2–8 options; each is worth as many points as it has options.
         {a.kind === 'ae' && <> A question with <b>no options</b> is open-response: teams write and submit an answer
           (not scored). Add <code>Answer: …</code> under it for a model answer to show when you reveal.</>}
-        {' '}Use <b>📷 Add image</b> in the preview to attach a picture.
+        {' '}To add a picture, click in the question's text where it should go, then <b>📷 Add image</b> under that question
+        in the preview. Each picture is a line <code>Image: link</code>, so you can move it by moving that line.
       </p>
       <div className="editor">
-        <textarea rows={18} value={text} onChange={(e) => setText(e.target.value)} placeholder={a.kind === 'ae' ? SAMPLE + SAMPLE_OPEN : SAMPLE} spellCheck />
+        <textarea rows={18} value={text} onChange={(e) => { setText(e.target.value); trackCursor(e) }}
+          onSelect={trackCursor} onClick={trackCursor} onKeyUp={trackCursor} placeholder={a.kind === 'ae' ? SAMPLE + SAMPLE_OPEN : SAMPLE} spellCheck />
         <div className="preview-q">
           {parsed.questions.length === 0 && <p className="muted">Preview appears here.</p>}
           {parsed.questions.map((p, i) => (
             <div key={i} className="pq">
-              <b>{i + 1}.</b> {p.stem}
-              {p.kind === 'open' && <span className="tag-open">open response</span>}
-              {check.longestSet.has(p) && <span className="tag-long" title="The correct answer is the longest option">longest</span>}
-              {p.image && <div className="pq-img"><img src={p.image} alt="" /><button className="link small danger" onClick={() => removeImage(i)}>remove image</button></div>}
+              <div className="pq-head"><b>{i + 1}.</b>
+                {p.kind === 'open' && <span className="tag-open">open response</span>}
+                {check.longestSet.has(p) && <span className="tag-long" title="The correct answer is the longest option">longest</span>}
+              </div>
+              <PreviewStem p={p} onRemove={removeLine} />
+              {p.image && <div className="pq-img"><img src={p.image} alt="" /><button className="link small danger" onClick={() => removeLine(p.imageLine)}>remove image</button></div>}
               {p.kind === 'mc'
                 ? <ol type="A">{p.options.map((o, j) => <li key={j} className={p.correct === j ? 'right' : ''}>{o}</li>)}</ol>
                 : p.model && <div className="small model">Model answer: {p.model}</div>}
               <label className="link small img-btn">
-                {uploading === i ? 'Uploading…' : p.image ? '📷 Replace image' : '📷 Add image'}
+                {uploading === i ? 'Uploading…' : '📷 Add image'}
                 <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" hidden disabled={uploading != null}
                   onChange={(e) => { addImage(i, e.target.files[0]); e.target.value = '' }} />
               </label>
@@ -284,6 +291,26 @@ function QuestionEditor({ d, reload }) {
         <button className="primary" onClick={save} disabled={!parsed.questions.length}>Save {parsed.questions.length} questions</button>
         {msg && <span className={msg === 'Saved.' ? 'ok' : 'error'}>{msg}</span>}
       </div>
+    </div>
+  )
+}
+
+/** Question text in the preview, with each picture in place and a remove link. */
+function PreviewStem({ p, onRemove }) {
+  const parts = []
+  let n = 0
+  for (const line of p.stem.split('\n')) {
+    const m = line.match(/^\s*image\s*:\s*(\S+)\s*$/i)
+    if (m) { const img = p.images[n++]; parts.push({ img: m[1], line: img?.line }) }
+    else if (parts.length && parts[parts.length - 1].text != null) parts[parts.length - 1].text += '\n' + line
+    else parts.push({ text: line })
+  }
+  return (
+    <div className="pq-stem">
+      {parts.map((x, k) => x.img
+        ? <div key={k} className="pq-img"><img src={x.img} alt="" />
+            {x.line != null && <button className="link small danger" onClick={() => onRemove(x.line)}>remove image</button>}</div>
+        : <div key={k}>{x.text}</div>)}
     </div>
   )
 }
@@ -461,7 +488,7 @@ function QuestionDetail({ d, question, reload }) {
     }
     return (
       <div className="detail">
-        <p><b>{question.position}.</b> {question.stem}</p>
+        <div className="inline-stem"><b>{question.position}.</b> <RichStem stem={question.stem} imgClass="q-img small-img" /></div>
         {question.model_answer && <p className="small ok">Model answer: {question.model_answer}</p>}
         {teams.map((t) => {
           const ans = d.openAnswers.find((x) => x.question_id === question.id && x.team_id === t.id)
@@ -487,7 +514,7 @@ function QuestionDetail({ d, question, reload }) {
   }
   return (
     <div className="detail">
-      <p><b>{question.position}.</b> {question.stem}</p>
+      <div className="inline-stem"><b>{question.position}.</b> <RichStem stem={question.stem} imgClass="q-img small-img" /></div>
       <table className="tbl small">
         <thead><tr><th /><th>Option</th>{a.kind === 'rat' && <th>iRAT points</th>}<th>Teams' first choice</th></tr></thead>
         <tbody>
@@ -534,7 +561,7 @@ function AppealQueue({ d, reload }) {
         return (
           <div key={x.question_id + x.team_id} className={`appeal-review s-${x.status}`}>
             <div className="small muted">Q{qq.position} · {teamName[x.team_id]} · key {letter(keys[qq.id])} · team tried {(g?.tries ?? 0)}x · submitted by {x.updated_by}</div>
-            <div className="small"><i>{qq.stem}</i></div>
+            <div className="small"><i>{plainStem(qq.stem)}</i></div>
             <p>{x.body}</p>
             <div className="inline">
               <input placeholder="Note to team (optional)" defaultValue={x.instructor_note || ''}

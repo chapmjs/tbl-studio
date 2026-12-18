@@ -32,7 +32,12 @@ export function parseQuestions(text, { allowOpen = true } = {}) {
     const line = raw.trimEnd()
     if (!line.trim()) return
     let m
-    if ((m = line.match(imgRe)) && cur) { cur.image = m[1]; cur.imageLine = ln; return }
+    if ((m = line.match(imgRe)) && cur) {
+      if (!cur.options.length && cur.model == null) {        // inside the question text: keep it in place
+        cur.stem += `\nImage: ${m[1]}`; cur.images.push({ url: m[1], line: ln }); cur.lastStemLine = ln; return
+      }
+      cur.image = m[1]; cur.imageLine = ln; return          // after the options: shown under the question
+    }
     if (cur && cur.options.length && (m = line.match(ansLetterRe))) { cur.correct = m[2].toUpperCase().charCodeAt(0) - 65; return }
     if (cur && !cur.options.length && (m = line.match(ansTextRe))) { cur.model = (cur.model ? cur.model + '\n' : '') + m[1].trim(); return }
     if ((m = line.match(optRe)) && cur && cur.model == null) {
@@ -43,10 +48,10 @@ export function parseQuestions(text, { allowOpen = true } = {}) {
         return
       }
     }
-    if ((m = line.match(numRe))) { flush(); cur = { stem: m[2].trim(), options: [], correct: null, line: ln }; return }
-    if (!cur) { cur = { stem: line.trim(), options: [], correct: null, line: ln }; return }
+    if ((m = line.match(numRe))) { flush(); cur = { stem: m[2].trim(), options: [], correct: null, line: ln, lastStemLine: ln, images: [] }; return }
+    if (!cur) { cur = { stem: line.trim(), options: [], correct: null, line: ln, lastStemLine: ln, images: [] }; return }
     if (cur.model != null) cur.model += '\n' + line.trim()
-    else if (cur.options.length === 0) cur.stem += '\n' + line.trim()
+    else if (cur.options.length === 0) { cur.stem += '\n' + line.trim(); cur.lastStemLine = ln }
     else cur.options[cur.options.length - 1] += ' ' + line.trim()
   })
   flush()

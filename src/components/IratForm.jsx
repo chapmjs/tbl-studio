@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { rpc } from '../lib/supabase'
 import { letter } from '../lib/format'
+import RichStem from './RichStem'
 
 /** Individual RAT: spread N points across N options (N = number of options). */
 export default function IratForm({ assessment, questions, email, onSubmitted }) {
@@ -49,8 +50,7 @@ export default function IratForm({ assessment, questions, email, onSubmitted }) 
                 {t} / {n} points{t > n ? ` — remove ${t - n}` : t > 0 && t < n ? ` — ${n - t} left` : ''}
               </span>
             </div>
-            <div className="stem">{qq.stem}</div>
-            {qq.image_url && <img className="q-img" src={qq.image_url} alt="" />}
+            <RichStem stem={qq.stem} after={qq.image_url && <img className="q-img" src={qq.image_url} alt="" />} />
             {qq.options.map((o, i) => (
               <div key={i} className={`alloc-row ${arr[i] > 0 ? 'has' : ''}`}>
                 <select className="alloc-select" value={arr[i]} aria-label={`Points for ${letter(i)}`}

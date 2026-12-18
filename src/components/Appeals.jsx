@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { rpc } from '../lib/supabase'
+import { plainStem } from './RichStem'
 
 /** Team appeal write-ups for burning questions the team missed. */
 export default function Appeals({ questions, data }) {
@@ -34,7 +35,7 @@ function AppealBox({ question, appeal, reload }) {
 
   return (
     <div className="appeal">
-      <div><b>Question {question.position}.</b> <span className="muted">{question.stem.slice(0, 140)}{question.stem.length > 140 ? '…' : ''}</span></div>
+      <div><b>Question {question.position}.</b> <span className="muted">{plainStem(question.stem).slice(0, 140)}{plainStem(question.stem).length > 140 ? '…' : ''}</span></div>
       {status === 'draft' ? (
         <>
           <textarea rows={3} value={body} onChange={(e) => setBody(e.target.value)}

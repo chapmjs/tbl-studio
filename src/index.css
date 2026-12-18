@@ -230,3 +230,11 @@ details.archived summary { cursor: pointer; } details.card.archived .list-item {
 .open-done { background: #faf9f6; border-radius: 8px; padding: .6rem .8rem; }
 .open-body { white-space: pre-wrap; margin-top: .3rem; }
 .open-row { padding: .3rem 0; border-top: 1px solid var(--line); }
+.stem-text { white-space: pre-wrap; }
+.stem .q-img { margin: .6rem 0; }
+.pq-head { display: flex; gap: .3rem; align-items: center; }
+.pq-stem { white-space: pre-wrap; }
+.inline-stem { display: flex; gap: .4rem; align-items: flex-start; margin-bottom: .6rem; }
+.q-img.small-img { max-height: 200px; }
+.proj-stem .proj-img { margin: .8rem 0; }
+.proj-stem .stem-text { white-space: pre-wrap; }

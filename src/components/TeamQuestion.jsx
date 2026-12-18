@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { rpc } from '../lib/supabase'
 import { letter } from '../lib/format'
 import Notepad from './Notepad'
+import RichStem from './RichStem'
 
 
 /**
@@ -37,8 +38,7 @@ function OpenQuestion({ question, assessment, team, data }) {
         <span className="qnum">{question.position}</span>
         <span className="pts">{answer ? 'Submitted ✓' : 'Open response · not scored'}</span>
       </div>
-      <div className="stem">{question.stem}</div>
-      {question.image_url && <img className="q-img" src={question.image_url} alt="" />}
+      <RichStem stem={question.stem} after={question.image_url && <img className="q-img" src={question.image_url} alt="" />} />
       {answer ? (
         <div className="open-done">
           <div className="small muted">Your team's answer (submitted by {data.members.find((m) => m.email === answer.submitted_by)?.name || answer.submitted_by}):</div>
@@ -116,8 +116,7 @@ function ChoiceQuestion({ question, assessment, team, data, me, present, showNot
         {earned != null && <span className="pts ok">Earned {earned} / {n}</span>}
         {simultaneous && done && revealedKey == null && <span className="pts">Locked in — waiting for reveal</span>}
       </div>
-      <div className="stem">{question.stem}</div>
-      {question.image_url && <img className="q-img" src={question.image_url} alt="" />}
+      <RichStem stem={question.stem} after={question.image_url && <img className="q-img" src={question.image_url} alt="" />} />
       <div className="options">
         {question.options.map((o, i) => {
           const isWrong = wrong.has(i) || (simultaneous && revealedKey != null && tried[0] === i && i !== revealedKey)
